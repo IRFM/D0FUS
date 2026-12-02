@@ -4290,7 +4290,7 @@ def f_TF_refined(a, b, R0, σ_TF, J_max_TF, B_max_TF, Choice_Buck_Wedg, omega, n
         (Auclair et al. 2026, Table 1 and Eq. 23)
     n : Conductor geometry factor for γ(α, n) [-]
     c_BP : Backplate cover on the plasma side of the winding pack (m),
-        wedging only. B_max sits behind it, at R0 - a - b - c_BP
+        all mechanical options. B_max sits behind it, at R0 - a - b - c_BP
         (f_TF_cover, f_B0)
     coef_inboard_tension : Inboard share of the total vertical force [-]
         (keep 0.5 for consistency with the WP sigma_z; see Nose_refined)
@@ -4419,14 +4419,21 @@ def f_TF_refined(a, b, R0, σ_TF, J_max_TF, B_max_TF, Choice_Buck_Wedg, omega, n
     
     elif Choice_Buck_Wedg == "Bucking" or Choice_Buck_Wedg == "Plug":
         
-        c_WP, σ_r, σ_z, σ_theta, Steel_fraction = Winding_Pack_refined(R0, a, b, σ_TF, J_max_TF, B_max_TF, omega, n, grading=TF_grading, delta_port=delta_port, F_CClamp=F_CClamp)
+        # Same plasma-side backplate as in wedging: a bucked coil keeps its
+        # case wall on the plasma side, only the nose is replaced by the CS
+        # support. The winding pack, with B_max on its face, starts at
+        # R0 - a - b - c_BP.
+        b_WP = b + c_BP
+
+        c_WP, σ_r, σ_z, σ_theta, Steel_fraction = Winding_Pack_refined(R0, a, b_WP, σ_TF, J_max_TF, B_max_TF, omega, n, grading=TF_grading, delta_port=delta_port, F_CClamp=F_CClamp)
         
-        c = c_WP
         c_Nose = 0
         
-        # Vérification que c est valide
-        if c is None or np.isnan(c) or c < 0 or c > R0 - a - b :
+        # Vérification que c_WP est valide
+        if c_WP is None or np.isnan(c_WP) or c_WP < 0 or c_WP > R0 - a - b_WP :
             return np.nan, np.nan, np.nan, np.nan, np.nan, np.nan, np.nan
+
+        c = c_WP + c_BP
         
     else : 
         print( "Choose a valid mechanical configuration" )
@@ -4435,16 +4442,17 @@ def f_TF_refined(a, b, R0, σ_TF, J_max_TF, B_max_TF, Choice_Buck_Wedg, omega, n
     return c, c_WP, c_Nose, σ_z, σ_theta, σ_r, Steel_fraction
 
 
-def f_TF_cover(Radial_build_model, Choice_Buck_Wedg, c_BP):
+def f_TF_cover(Radial_build_model, c_BP):
     """
     Backplate cover between the plasma face of the TF coil and its winding
     pack [m].
 
-    Only the refined wedging build contains it (f_TF_refined,
-    c = c_WP + c_Nose + c_BP). B_max then sits on the winding pack, behind
-    the cover, at R0 - a - b - c_BP. The other builds have no cover.
+    The refined builds contain it for every mechanical option (f_TF_refined:
+    c = c_WP + c_Nose + c_BP in wedging, c = c_WP + c_BP in bucking and plug).
+    B_max then sits on the winding pack, behind the cover, at
+    R0 - a - b - c_BP. The academic build has no cover.
     """
-    if Choice_Buck_Wedg == "Wedging" and Radial_build_model in ("refined", "CIRCE"):
+    if Radial_build_model in ("refined", "CIRCE"):
         return c_BP
     return 0.0
 

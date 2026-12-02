@@ -1554,9 +1554,9 @@ def run(config: GlobalConfig = None, verbose: int = 0) -> tuple:
             Marge_T_REBCO=Marge_T_REBCO, Eps=Eps, Tet=Tet,
             J_wost_Manual=J_wost_Manual if Supra_choice == 'Manual' else None)
 
-    # Backplate cover in front of the winding pack, refined wedging only
+    # Backplate cover in front of the winding pack, refined builds only
     # (f_TF_cover). B_max sits behind it, for B0 and the stored energy.
-    c_cover = f_TF_cover(Radial_build_model, Choice_Buck_Wedg, c_BP)
+    c_cover = f_TF_cover(Radial_build_model, c_BP)
 
     # Stored energy in the bore and the winding pack. Both depend on the coil
     # build, unknown here: thin-coil estimate (cover alone, c_WP = 0), refined
@@ -4032,7 +4032,6 @@ def _write_full_report(config, results, output_path, timestamp, input_file_path=
                                          config.R0 - config.a - config.b,
                                          c_TF,
                                          f_TF_cover(config.Radial_build_model,
-                                                    config.Choice_Buck_Wedg,
                                                     config.c_BP))
         named["J_coil_CS"] = f_J_coil_CS(B_CS, c_CS)
     except Exception as e:
@@ -4603,8 +4602,7 @@ def save_run_output(config: GlobalConfig,
     # ── Magnetic stored energy and ampere-turns (display only) ────────────
     # Bore and winding pack of the sized coil, as in run()
     _r_in_TF  = config.R0 - config.a - config.b
-    _c_cover  = f_TF_cover(config.Radial_build_model, config.Choice_Buck_Wedg,
-                           config.c_BP)
+    _c_cover  = f_TF_cover(config.Radial_build_model, config.c_BP)
     E_mag_TF_disp = calculate_E_mag_TF(config.Bmax_TF, config.a, config.b,
                                        config.R0, c, Delta_TF_disp,
                                        c_WP_TF, _c_cover)
