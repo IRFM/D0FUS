@@ -11,7 +11,7 @@ Adapted from T. Auclair, PhD thesis, Aix-Marseille Université (2026), Section 2
 
 ## Flux-surface geometry.
 
-The plasma volume is computed at the published ITER separatrix shaping {footcite:p}`shimada2007progress` in both geometry modes presented in Section {ref}`Flux-surface geometry <ssec:chap1_geometry>`: the Academic shaped-torus formula and the Refined Miller integration both land within $2\,\%$ of the design value, and within $0.1\,\%$ of each other, so the cheap Academic formula loses essentially nothing on this quantity. The three elongation scalings presented in Section {ref}`Flux-surface geometry <ssec:chap1_geometry>` are evaluated at the ITER aspect ratio ($A=3.1$): the default Wenninger scaling {footcite:p}`wenninger2015advances` lands within $2\,\%$ of the design value, the Freidberg scaling {footcite:p}`freidberg2015tokamak,lee2015vertical` overshoots by some $7\,\%$, and the Stambaugh fit {footcite:p}`stambaugh1992relation` sits above both. The triangularity follows the single implemented model of the TREND code {footcite:p}`hartmann2013development` (Eq. {eq}`eq:delta_from_kappa`), landing within $10\,\%$ of the ITER value: the least accurate prediction of this module, but an acceptable one for a quantity whose design impact is second order in D0FUS.
+The plasma volume is computed at the published ITER separatrix shaping {footcite:p}`shimada2007progress` in both geometry modes presented in Section {ref}`Flux-surface geometry <ssec:chap1_geometry>`: the Academic shaped-torus formula and the Refined Miller integration both land within $2\,\%$ of the design value, and within $0.1\,\%$ of each other, so the cheap Academic formula loses essentially nothing on this quantity. The three elongation scalings presented in Section {ref}`Flux-surface geometry <ssec:chap1_geometry>` are evaluated at the ITER aspect ratio ($A=3.1$): the Wenninger scaling {footcite:p}`wenninger2015advances` lands within $2\,\%$ of the design value, the Freidberg scaling {footcite:p}`freidberg2015tokamak,lee2015vertical` overshoots by some $7\,\%$, and the Stambaugh fit {footcite:p}`stambaugh1992relation` sits above both. The triangularity follows the single implemented model of the TREND code {footcite:p}`hartmann2013development` (Eq. {eq}`eq:delta_from_kappa`), landing within $10\,\%$ of the ITER value: the least accurate prediction of this module, but an acceptable one for a quantity whose design impact is second order in D0FUS.
 
 :::{table} Flux-surface geometry of D0FUS against the published ITER separatrix.
 :name: tab:chap2_geometry_check
@@ -80,20 +80,22 @@ Sauter bootstrap-current coefficients $L_{31}, L_{32}, L_{34}$ and $\alpha$ impl
 
 ## Bootstrap fraction, integral comparison.
 
-Beyond the coefficients, the integral quantity can be compared against integrated modelling wherever profiles are documented. At the ITER reference point, D0FUS returns a bootstrap fraction of $29.7\,\%$, that is $4.67$ MA of the $15.70$ MA of plasma current, against the $20\,\%$ of the JINTRAC simulations of Ref. {footcite:p}`kim2018iter` and the $15$ to $25\,\%$ band of Ref. {footcite:p}`shimada2007progress`. The order of magnitude is recovered, but the residual remains to be explained.
+Beyond the coefficients, the integral quantity can be compared against integrated modelling wherever profiles are documented. At the ITER reference point (repository deck, release 3.3.4), D0FUS returns a bootstrap fraction of $18.9\,\%$, that is $2.95$ MA of the $15.59$ MA of plasma current, against the $20\,\%$ of the CORSICA simulations of Ref. {footcite:p}`kim2018iter` and the $15$ to $25\,\%$ band of Ref. {footcite:p}`shimada2007progress`. It lies within this band, about one point below the CORSICA value.
 
 ## L-H threshold.
 
-D0FUS implements three L-H threshold scalings (Section {ref}`Heat exhaust: the third first-order limit <ssec:chap1_exhaust>`). The run benchmarked here uses the default one, the Martin scaling {footcite:p}`martin2008power`, and takes as reference the ITER predictions of the ITPA TC-26 campaign {footcite:p}`delabie2026metalwall`. D0FUS sits about $5\,\%$ above the reference at both densities, a small and systematic offset next to the intrinsic scatter of the threshold scaling itself.
+D0FUS implements three L-H threshold scalings (Section {ref}`Second-order operability limits <ssec:chap1_second_order>`). They are evaluated with release 3.3.4 at the ITER conditions of Table 5 of the ITPA TC-26 report {footcite:p}`delabie2026metalwall`: deuterium, $B_0 = 5.3$ T and $S = 680$ m$^2$. The Martin scaling {footcite:p}`martin2008power` reproduces the published values within $0.3\,\%$. The default TC-26 metal-wall scaling sits about $2\,\%$ below them, the published values being computed with the unrounded fit coefficients.
 
-:::{table} L-H power threshold of D0FUS, Martin scaling, against the ITER predictions of the ITPA TC-26 campaign.
+:::{table} L-H power threshold of D0FUS against the ITER predictions of the ITPA TC-26 campaign (deuterium, $B_0 = 5.3$ T, $S = 680$ m$^2$).
 :name: tab:chap2_lh_check
 :align: center
 
 | Quantity                                                            | D0FUS | Reference | Source       |
 |:--------------------------------------------------------------------|:------|:----------|:-------------|
-| $P_{\text{L-H}}$, ITER, $\bar n = 0.5\times10^{20}$ m$^{-3}$ \[MW\] | 54.8  | 52.3      | {footcite:p}`delabie2026metalwall` |
-| $P_{\text{L-H}}$, ITER, $\bar n = 1.0\times10^{20}$ m$^{-3}$ \[MW\] | 90.1  | 86.0      | {footcite:p}`delabie2026metalwall` |
+| $P_{\text{L-H}}$, Martin, $\bar n = 0.5\times10^{20}$ m$^{-3}$ \[MW\] | 52.4  | 52.3      | {footcite:p}`delabie2026metalwall` |
+| $P_{\text{L-H}}$, Martin, $\bar n = 1.0\times10^{20}$ m$^{-3}$ \[MW\] | 86.2  | 86.0      | {footcite:p}`delabie2026metalwall` |
+| $P_{\text{L-H}}$, TC-26, $\bar n = 0.5\times10^{20}$ m$^{-3}$ \[MW\]  | 37.3  | 38.1      | {footcite:p}`delabie2026metalwall` |
+| $P_{\text{L-H}}$, TC-26, $\bar n = 1.0\times10^{20}$ m$^{-3}$ \[MW\]  | 78.9  | 80.3      | {footcite:p}`delabie2026metalwall` |
 :::
 
 ## Scrape-off layer and detachment.

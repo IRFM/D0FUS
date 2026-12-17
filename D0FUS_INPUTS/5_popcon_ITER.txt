@@ -257,11 +257,17 @@ f_heat_ramp = 0.0               # 0% du ramp-up assisté par NBI/ECCD (ITER : ~3
 
 Chosen_Steel_TF = 316L          # ITER structural steel: 316L(N)-IG
                                 # σ_y ~ 200 MPa at 4.2 K for jacket material
-Chosen_Steel_CS = 316L          # ITER CS jacket JK2LB, allowable close to 316L
+Chosen_Steel_CS = Manual        # ITER CS conduit JK2LB (ITER DDD 11-3, 2013)
+σ_manual_CS   = 660             # Static allowable as for 316L [MPa]
 nu_Steel      = 0.29            # Poisson's ratio for 316L stainless steel
 
-fatigue_CS    = 2.0             # CS fatigue knockdown (Pulsed: wedging and light bucking)
-                                # [Casper14]: ITER CS designed for ~30 000 cycles
+N_pulse_CS    = 30000           # CS design basis: 30 000 pulses, two stress cycles each
+                                # (ITER DDD 11-3). T_life = 40 yr without dwell would
+                                # otherwise give about 2.5 million pulses.
+C_Paris_manual_CS = 1.75e-13    # JK2LB conduit crack growth [m/cycle] (DDD 11-3 Fig. 6-83)
+m_Paris_manual_CS = 3.7         # Paris exponent (same figure)
+K_IC_manual_CS    = 133         # Required minimum K_IC at 4 K [MPa m^0.5] (DDD 11-3 p. 6-89)
+sigma_res_CS      = 50          # Residual stress, thin conduit region [MPa] (DDD 11-3 p. 6-85)
 
 # ── 7. TF coil engineering ───────────────────────────────────────────────────
 

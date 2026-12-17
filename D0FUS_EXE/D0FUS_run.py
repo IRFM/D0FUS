@@ -695,7 +695,9 @@ _RI = dict(Surface=7, Ip=8, nbar_line=13, nG=14, betaT=17, qstar=19, q95=20,
            t_life_bl_fpy=128, t_life_bl_yr=130, t_life_div_yr=131,
            T_op_limit=132, Av=134, CF=135, V_rb_BB=138, V_rb_shield=139,
            V_rb_VV=140, V_rb_gap_TF=141, P_th=150, P_th_turbine=151,
-           E_store_th=152, P_recirc_fix=163)
+           E_store_th=152, P_recirc_fix=163, N_cycle_CS=180, N_life_CS=181,
+           sigma_theta_max_CS=182, sigma_theta_min_CS=183, t_jacket_CS=184,
+           sigma_fat_CS=185)
 
 
 def evaluate_costs(config, results):
@@ -826,6 +828,7 @@ def evaluate_feasibility(config, results):
       beta    : betaN_total / betaN_limit   (Troyon, fast alphas included)
       q       : q_limit / q_kink    (q_kink = q95 or q* per kink_parameter)
       Ip      : Ip / Ip_limit       (only when Ip_limit is set)
+      CS_fatigue : SF_cycles_CS x N_cycle_CS / N_life_CS   (pulsed only)
     Radial build: every key scalar finite and non-negative, c_TF and d_CS
     thicker than 1 mm (the GENETIC check_radial_build rule).
 
@@ -844,6 +847,12 @@ def evaluate_feasibility(config, results):
     Ip_lim = config.Ip_limit
     if Ip_lim is not None and np.isfinite(Ip_lim) and Ip_lim > 0:
         ratios['Ip'] = g['Ip'] / Ip_lim
+    # CS crack-growth life of the final design against the required cycles.
+    # run() resizes the CS for fatigue: the ratio guards that step.
+    if config.Operation_mode == 'Pulsed':
+        N_required = config.SF_cycles_CS * g['N_cycle_CS']
+        ratios['CS_fatigue'] = (0.0 if N_required == 0.0
+                                else N_required / g['N_life_CS'])
     build_ok, build_reason = radial_build_check(
         g['cost'], g['r_d'], g['c'], g['d'], q_kink, g['betaT'], g['nbar_line'])
     finite = all(np.isfinite(v) for v in ratios.values())
@@ -1096,9 +1105,15 @@ def run(config: GlobalConfig = None, verbose: int = 0) -> tuple:
 
     Returns
     -------
-    tuple of 165 entries, scalars except one array and one dict
-        Ordered outputs.  All entries are np.nan if the self-consistent solver
-        fails to converge.
+    tuple of 186 entries
+        Ordered outputs, numeric scalars except index 149 (dict), 178 (bool)
+        and 179 (dict).  If the self-consistent solver fails to converge,
+        every entry is np.nan except 149 ({}), 178 (False) and 179 (None).
+        If the TF inboard leg cannot be sized (c not finite), the plasma
+        entries are kept and the entries that depend on the coil build are
+        np.nan: B_CS, P_elec, cost, J_CS, the TF and CS build and stresses,
+        r_c, r_d, the flux budget and Vloop, the CS cable fractions, and
+        indices 99–148, 150–177 and 180–185.
 
         Unit conventions (all other quantities follow standard D0FUS units):
           - W_th  (index 4) : Joules [J]  — divide by 1e6 for MJ.
@@ -1106,19 +1121,60 @@ def run(config: GlobalConfig = None, verbose: int = 0) -> tuple:
           - J_TF, J_CS (indices 42–43) : A/m²  — divide by 1e6 for A/mm².
           - betaT (index 17) : dimensionless fraction  — multiply by 100 for %.
           - lambda_q (index 35) : metres [m]  — multiply by 1000 for mm.
+          - cost (index 27) : volume proxy (V_BB + N_TF V_TF + V_CS)/P_fus
+            [m³/MW], not a cost.
 
-        Full ordering: B0, B_CS, B_pol, tauE, W_th[J], Q, Volume, Surface,
-        Ip, Ib, I_CD, I_Ohm, nbar, nbar_line, nG, pbar, betaN, betaT, betaP,
-        qstar, q95, P_CD, P_sep, P_Thresh, eta_CD, P_elec, P_wallplug, cost,
-        P_Brem, P_syn, P_line, P_line_core, heat, heat_par, heat_pol, lambda_q,
-        q_target, P_wall_rad, P_wall_div, Gamma_n, f_alpha, tau_alpha, J_TF, J_CS,
-        c, c_WP_TF, c_Nose_TF, σ_z_TF, σ_theta_TF, σ_r_TF, Steel_frac_TF,
-        d, σ_z_CS, σ_theta_CS, σ_r_CS, Steel_frac_CS, B_CS(dup), J_CS(dup),
-        r_minor, r_sep, r_c, r_d, κ, κ_95, δ, δ_95,
-        ΨPI, ΨRampUp, Ψplateau, ΨPF, ΨCS, Vloop, li,
-        eta_LH, eta_EC, eta_NBI, P_LH, P_EC, P_NBI, P_ICR, I_LH, I_EC, I_NBI,
-        f_sc_TF, f_cu_TF, f_He_pipe_TF, f_void_TF, f_He_TF, f_In_TF,
-        f_sc_CS, f_cu_CS, f_He_pipe_CS, f_void_CS, f_He_CS, f_In_CS.
+        Full ordering, by index:
+          0–20    B0, B_CS, B_pol, tauE, W_th[J], Q, Volume, Surface, Ip, Ib,
+                  I_CD, I_Ohm, nbar, nbar_line, nG, pbar, betaN, betaT,
+                  betaP, qstar, q95
+          21–41   P_CD, P_sep, P_Thresh, eta_CD, P_elec, P_wallplug, cost,
+                  P_Brem, P_syn, P_line, P_line_core, heat, heat_par,
+                  heat_pol, lambda_q, q_target, P_wall_rad, P_wall_div,
+                  Gamma_n, f_alpha, tau_alpha
+          42–57   J_TF, J_CS, c, c_WP_TF, c_Nose_TF, σ_z_TF, σ_theta_TF,
+                  σ_r_TF, Steel_frac_TF, d, σ_z_CS, σ_theta_CS, σ_r_CS,
+                  Steel_frac_CS, B_CS(dup), J_CS(dup)
+          58–65   r_minor, r_sep, r_c, r_d, κ, κ_95, δ, δ_95
+          66–72   ΨPI, ΨRampUp, Ψplateau, ΨPF, ΨCS, Vloop, li
+          73–82   eta_LH, eta_EC, eta_NBI, P_LH, P_EC, P_NBI, P_ICR, I_LH,
+                  I_EC, I_NBI
+          83–94   f_sc_TF, f_cu_TF, f_He_pipe_TF, f_void_TF, f_He_TF,
+                  f_In_TF, f_sc_CS, f_cu_CS, f_He_pipe_CS, f_void_CS,
+                  f_He_CS, f_In_CS
+          95–98   beta_fast_alpha, betaN_total, tau_sd_alpha, W_fast_alpha
+          99–116  V_TF_one, V_CS_geom, V_steel_TF, V_sc_TF, V_cu_TF,
+                  V_He_TF, V_In_TF, V_steel_CS, V_sc_CS, V_cu_CS, V_He_CS,
+                  V_In_CS, L_cable_TF, L_cable_CS, n_sc_TF, n_sc_CS,
+                  L_sc_strand_TF, L_sc_strand_CS
+          117–126 M_steel_TF, M_sc_TF, M_cu_TF, M_In_TF, M_total_TF,
+                  M_steel_CS, M_sc_CS, M_cu_CS, M_In_CS, M_total_CS
+          127–135 V_blanket, t_life_bl_fpy, t_life_div_fpy, t_life_bl_yr,
+                  t_life_div_yr, T_op_limit, dt_rep_eff, Av, CF
+          136–148 V_rb_SOL, V_rb_FW, V_rb_BB, V_rb_shield, V_rb_VV,
+                  V_rb_gap_TF, V_rb_divertor, M_rb_FW, M_rb_BB, M_rb_shield,
+                  M_rb_VV, M_rb_divertor, M_rb_total
+          149     divertor_solution (dict, two-point divertor model)
+          150–167 P_th, P_th_turbine, E_store_th, P_e_gross, P_coil_CS,
+                  I_feeders, P_cryo_cool, P_cryo_electric, V_cryo_LHe,
+                  V_cryo_LN, P_house_load, P_BoP, P_recirc_var,
+                  P_recirc_fix, P_recirculated, E_recirculated,
+                  m_tritium_fpy, m_tritium
+          168–175 x_storage_split, P_th_reactor_to_storage_pulse,
+                  P_th_reactor_to_turbine_pulse,
+                  P_th_storage_to_turbine_dwell, P_e_gross_pulse,
+                  P_e_gross_dwell, P_e_net_pulse, P_e_net_dwell
+          176–179 LF_TF, LF_CS, smoothing_feasible (bool),
+                  house_load_components (dict)
+          180–185 CS fatigue: N_cycle_CS (stress cycles over the plant life,
+                  2 per pulse, 0 in steady state), N_life_CS (crack-growth
+                  life of the final CS, before SF_cycles_CS, NaN without
+                  check), sigma_theta_max_CS and sigma_theta_min_CS (steel
+                  hoop stress at the bore at I = ±I_max and I = 0, residual
+                  stress excluded, Pa), t_jacket_CS (jacket wall, m),
+                  sigma_fat_CS (fatigue cap on sigma_theta_max_CS, Pa, inf
+                  when fatigue does not size the CS, NaN when no CS meets
+                  the life)
     """
 
     # ── Resolve configuration ─────────────────────────────────────────────────
@@ -1182,7 +1238,6 @@ def run(config: GlobalConfig = None, verbose: int = 0) -> tuple:
     Chosen_Steel_CS           = config.Chosen_Steel_CS
     # NOTE: nu_Steel, Young_modul_Steel, Young_modul_GF are accessed directly
     # from the config object inside f_CS_refined / f_CS_CIRCE — no local alias needed.
-    fatigue_CS                = config.fatigue_CS
     Radial_build_model        = config.Radial_build_model
     Choice_Buck_Wedg          = config.Choice_Buck_Wedg
     Supra_choice              = config.Supra_choice
@@ -1380,18 +1435,12 @@ def run(config: GlobalConfig = None, verbose: int = 0) -> tuple:
 
     # ── Steel stress allowables ───────────────────────────────────────────────
     σ_TF = Steel(Chosen_Steel_TF, config.σ_manual_TF)
-    σ_CS = Steel(Chosen_Steel_CS, config.σ_manual_CS)   # Unfatigued allowable [Pa]
-    # NOTE: CS fatigue knockdown (config.fatigue_CS) is applied entirely inside
-    # the CS solver (f_CS_ACAD / f_CS_refined / f_CS_CIRCE), within the stress
-    # residual / f_sigma_diff closure. The effective allowable σ_eff is reduced
-    # by fatigue_CS only when Operation_mode == 'Pulsed' AND the light case
-    # (CS own electromagnetic load dominant, sigma_theta > 0) governs — which
-    # is always the case in Wedging, and conditionally in Bucking (P_CS > 2 P_TF).
-    # The structural safety factors config.SF_TF and config.SF_CS are likewise
-    # applied inside the solvers at their entry (σ ← σ / SF). They compose
-    # multiplicatively with fatigue_CS on the CS side (disjoint mechanisms:
-    # primary static stress vs cyclic damage). Default 1.0 preserves the legacy
-    # behaviour; ≈ 1.5 captures realistic CICC packing penalties.
+    σ_CS = Steel(Chosen_Steel_CS, config.σ_manual_CS)   # Static allowable [Pa]
+    # NOTE: the structural safety factors config.SF_TF and config.SF_CS are
+    # applied inside the solvers at their entry (σ ← σ / SF), on the static
+    # Tresca check. Default 1.0 preserves the legacy behaviour; ≈ 1.5 captures
+    # realistic CICC packing penalties. CS fatigue is a separate crack-growth
+    # check, in the CS block below.
 
     # Fraction of vertical tension carried by the TF winding pack
     if Choice_Buck_Wedg == "Wedging":
@@ -1416,8 +1465,8 @@ def run(config: GlobalConfig = None, verbose: int = 0) -> tuple:
     # Triangularity sign. 'positive' keeps the TREND correlation
     # delta = +0.6*(kappa-1) (ordinary D-shape). 'negative' flips the sign,
     # delta = -0.6*(kappa-1), so negative-triangularity configurations can be
-    # requested from the deck; at the LUCIOLE elongation this lands near
-    # delta ~ -0.5. The refined Miller geometry already supports delta < 0
+    # requested from the deck; at kappa ~ 1.8 this lands near delta ~ -0.5.
+    # The refined Miller geometry already supports delta < 0
     # downstream (arcsin(delta) contour), and delta_95 follows the same ITER
     # 1989 ratio with the sign preserved.
     δ_mag         = f_Delta(κ)
@@ -1439,19 +1488,18 @@ def run(config: GlobalConfig = None, verbose: int = 0) -> tuple:
     # Vprime_data = (rho_grid, Vprime, V_total) is passed to f_nbar, f_pbar,
     # and f_plasma_volume so that all volume integrals use the same shaped
     # flux-surface Jacobian.  In Academic mode, Vprime_data = None triggers
-    # the fast cylindrical-torus approximation in every downstream function.
+    # the cylindrical weight 2*rho and the O(delta^2) analytical volume
+    # (f_plasma_volume) in every downstream function.
     if Plasma_geometry == 'refined':
         # N_rho=500, N_theta=200 is the production grid.
         # The volume V converges to better than 0.1 % already at N_rho=100,
         # so the radial resolution is driven by dA_pol/drho near rho_95
-        # rather than by V itself: the smoothstep5 kappa(rho) and
-        # delta(rho) profiles curve sharply over [rho_95, 1], and finite-
+        # rather than by V itself: the PCHIP kappa(rho) and delta(rho)
+        # profiles curve sharply over [rho_95, 1], and finite-
         # difference evaluation of the Miller Jacobian on a coarse grid
         # (N_rho=100) would mis-resolve dA at rho=0.95 by approximately
-        # 10 %, which propagates to q(0.95).  The earlier PCHIP shaping
-        # had a slope discontinuity at rho_95 that made this resolution
-        # requirement even tighter; smoothstep5 removed the discontinuity
-        # but the fine grid is kept conservatively for the Jacobian.
+        # 10 %, which propagates to q(0.95).  The fine grid is kept
+        # conservatively for the Jacobian.
         Vprime_data = precompute_Vprime(R0, a, κ, δ,
                                         geometry_model='refined',
                                         kappa_95=κ_95, delta_95=δ_95,
@@ -2708,6 +2756,7 @@ def run(config: GlobalConfig = None, verbose: int = 0) -> tuple:
             _nan, _nan, _nan,                    # plant outputs 165–167
             _nan, _nan, _nan, _nan, _nan, _nan, _nan, _nan,  # phase outputs 168–175
             _nan, _nan, False, None,             # LF_TF, LF_CS, smoothing, house load
+            _nan, _nan, _nan, _nan, _nan, _nan,  # CS fatigue (180-185)
         )
 
     # =========================================================================
@@ -2867,7 +2916,7 @@ def run(config: GlobalConfig = None, verbose: int = 0) -> tuple:
     # The whole of the radiated power is subtracted: wherever inside the
     # LCFS the photons are emitted, they land on the first wall directly
     # and do not cross the separatrix as conducted or convected heat.
-    # The divertor input restores the small ohmic term: P_div = P_sep + P_Ω.
+    # P_div = P_sep + P_Ω ≈ P_sep: the divertor metrics below take P_sep.
     # The variable name P_sep_solution is kept for backward compatibility
     # with the genetic algorithm, scan module and figures module.
     P_sep_solution      = f_P_sep(P_fus, P_CD_solution, P_rad_total_solution,
@@ -3064,7 +3113,8 @@ def run(config: GlobalConfig = None, verbose: int = 0) -> tuple:
                 _nan, _nan, _nan, _nan, _nan,  # plant outputs 160–164
                 _nan, _nan, _nan,              # plant outputs 165–167
                 _nan, _nan, _nan, _nan, _nan, _nan, _nan, _nan,  # phase outputs 168–175
-                _nan, _nan, False, None)       # LF_TF, LF_CS, smoothing, house load
+                _nan, _nan, False, None,       # LF_TF, LF_CS, smoothing, house load
+                _nan, _nan, _nan, _nan, _nan, _nan)  # CS fatigue (180-185)
 
     # ==============================================================================
     #    MAGNETIC FLUX REQUIREMENTS (Inductive Scenario)
@@ -3103,6 +3153,26 @@ def run(config: GlobalConfig = None, verbose: int = 0) -> tuple:
     else:
         H_CS = float(config.H_CS)
 
+    # ── Component lifetimes and plant availability ────────────────────────────
+    # Inputs and plasma quantities only. Computed before the CS block, which
+    # takes the pulse count from the availability.
+    A_div          = config.f_div_area_fraction * Surface_solution
+    A_blanket      = Surface_solution * (1.0 - config.f_div_area_fraction)
+    t_life_bl_fpy  = f_blanket_lifetime_fpy(P_fus, A_blanket,
+                                             config.dpa_lim, config.C_dpa,
+                                             f_neutron=f_neutron)
+    t_life_div_fpy = f_divertor_lifetime_fpy(P_sep_solution, A_div,
+                                              config.epsilon_div, config.f_peak)
+    t_life_bl_yr   = f_lifetime_to_years(t_life_bl_fpy,
+                                          config.Util_factor, config.Dwell_factor)
+    t_life_div_yr  = f_lifetime_to_years(t_life_div_fpy,
+                                          config.Util_factor, config.Dwell_factor)
+    (T_op_limit, dt_rep_eff,
+     Av_solution) = f_availability_schedule(
+        t_life_bl_fpy, t_life_div_fpy,
+        config.dt_rep_bl, config.dt_rep_div,
+        config.Util_factor, config.Dwell_factor)
+
     # ==============================================================================
     #    CENTRAL SOLENOID (CS) DESIGN
     #    Determines the CS radial thickness 'd' to satisfy the Volt-second budget.
@@ -3112,14 +3182,27 @@ def run(config: GlobalConfig = None, verbose: int = 0) -> tuple:
            config if f_void_CS == f_void else dc_replace(config, f_void=f_void_CS))
 
     if Radial_build_model == "academic":
-        (d, σ_z_CS, σ_theta_CS, σ_r_CS,
-         Steel_fraction_CS, B_CS, J_CS) = f_CS_ACAD(*cs_args)
+        f_CS = f_CS_ACAD
     elif Radial_build_model == "refined":
-        (d, σ_z_CS, σ_theta_CS, σ_r_CS,
-         Steel_fraction_CS, B_CS, J_CS) = f_CS_refined(*cs_args)
+        f_CS = f_CS_refined
     elif Radial_build_model == "CIRCE":
-        (d, σ_z_CS, σ_theta_CS, σ_r_CS,
-         Steel_fraction_CS, B_CS, J_CS) = f_CS_CIRCE(*cs_args)
+        f_CS = f_CS_CIRCE
+
+    # CS fatigue, pulsed only: crack growth in the conductor jacket against
+    # SF_cycles_CS x N_cycle_CS stress cycles. The static solution (Tresca
+    # <= σ_lim / SF_CS) is kept when its life suffices. Otherwise the peak
+    # hoop stress is capped at sigma_fat_CS, set so that the life of the
+    # final CS meets the requirement (f_CS_fatigue_sizing). evaluate_feasibility
+    # checks the life of the final CS.
+    N_cycle_CS = f_CS_stress_cycles(Operation_mode, config.T_life, Av_solution,
+                                    config.Util_factor, config.Dwell_factor,
+                                    Temps_Plateau_input, config.N_pulse_CS)
+    fat_CS = f_CS_fatigue_inputs(config)
+    ((d, σ_z_CS, σ_theta_CS, σ_r_CS, Steel_fraction_CS, B_CS, J_CS,
+      σ_theta_min_CS, σ_theta_max_CS),
+     t_jacket_CS, N_life_CS, sigma_fat_CS) = f_CS_fatigue_sizing(
+        f_CS, cs_args, fat_CS['SF_cycles'] * N_cycle_CS, fat_CS, I_cond_CS,
+        n_shape_CS)
 
     # Total inductive flux swing provided by the CS
     # ΨCS = Breakdown + Ramp-up + Flat-top − External PF contribution
@@ -3288,24 +3371,6 @@ def run(config: GlobalConfig = None, verbose: int = 0) -> tuple:
         V_sc_TF, L_cable_TF,
         V_sc_CS, L_cable_CS,
         Supra_choice, Supra_choice_CS)
-
-    # ── Component lifetimes and plant availability ────────────────────────────
-    A_div          = config.f_div_area_fraction * Surface_solution
-    A_blanket      = Surface_solution * (1.0 - config.f_div_area_fraction)
-    t_life_bl_fpy  = f_blanket_lifetime_fpy(P_fus, A_blanket,
-                                             config.dpa_lim, config.C_dpa,
-                                             f_neutron=f_neutron)
-    t_life_div_fpy = f_divertor_lifetime_fpy(P_sep_solution, A_div,
-                                              config.epsilon_div, config.f_peak)
-    t_life_bl_yr   = f_lifetime_to_years(t_life_bl_fpy,
-                                          config.Util_factor, config.Dwell_factor)
-    t_life_div_yr  = f_lifetime_to_years(t_life_div_fpy,
-                                          config.Util_factor, config.Dwell_factor)
-    (T_op_limit, dt_rep_eff,
-     Av_solution) = f_availability_schedule(
-        t_life_bl_fpy, t_life_div_fpy,
-        config.dt_rep_bl, config.dt_rep_div,
-        config.Util_factor, config.Dwell_factor)
 
     # ── Plant electrical balance and pulsed thermal storage ──────────────────
     # Simplified recirculating-power model (M. Fletcher). Cryogenics scaled on
@@ -3480,7 +3545,11 @@ def run(config: GlobalConfig = None, verbose: int = 0) -> tuple:
             electrical_balance['P_e_net_dwell'],
             LF_TF, LF_CS,
             electrical_balance['smoothing_feasible'],
-            house_load_components_solution) 
+            house_load_components_solution,
+            # ── CS fatigue (indices 180–185) ─────────────────────────────────
+            N_cycle_CS,     N_life_CS,                             # 180, 181
+            σ_theta_max_CS, σ_theta_min_CS,                        # 182, 183
+            t_jacket_CS,    sigma_fat_CS)                          # 184, 185
 
 
 #%% Output writer
@@ -3532,6 +3601,11 @@ def _build_run_dict(config: GlobalConfig, results: tuple) -> dict:
     if len(results) >= 180 and isinstance(results[179], dict):
         _plant['house_load_components'] = results[179]
     _lift_factors = {'LF_TF': results[176], 'LF_CS': results[177]} if len(results) >= 178 else {}
+    # CS fatigue (results 180-185), same names as in _RI
+    _cs_fatigue = (dict(zip(('N_cycle_CS', 'N_life_CS', 'sigma_theta_max_CS',
+                             'sigma_theta_min_CS', 't_jacket_CS', 'sigma_fat_CS'),
+                            (float(np.real(v)) for v in results[180:186])))
+                   if len(results) >= 186 else {})
 
     # ── Unpack the results tuple (same ordering as run() return statement) ────
     (B0, _B_CS_r, _B_pol_r,
@@ -3555,13 +3629,13 @@ def _build_run_dict(config: GlobalConfig, results: tuple) -> dict:
      kappa_edge, kappa_95, delta_edge, delta_95,
      *_rest) = results
 
-    # Refined divertor exhaust (two-point model) is appended as the very last
-    # element of the results tuple, after Mat's coil/volume/mass block (which
-    # occupies _rest[33:83]). Empty dict on failure or for older callers.
+    # Refined divertor exhaust (two-point model) sits at index 149 of the
+    # results tuple (_rest[83]), right after Mat's coil/volume/mass block
+    # (_rest[33:83]). Empty dict on failure or for older callers.
     _divertor = _rest[83] if len(_rest) >= 84 else {}
 
     # ── Cable-level fractions (explicit positions in the new tuple layout) ─────
-    # Expected *_rest layout (55 values):
+    # Expected *_rest layout (_rest = results[66:], 114 values), first 62:
     #   [0:7]   ΨPI, ΨRampUp, Ψplateau, ΨPF, ΨCS, Vloop, li
     #   [7:10]  eta_LH, eta_EC, eta_NBI
     #   [10:14] P_LH, P_EC, P_NBI, P_ICR
@@ -3591,7 +3665,7 @@ def _build_run_dict(config: GlobalConfig, results: tuple) -> dict:
         _f_void_CS    = _rest[26]
         _f_He_CS      = _rest[27]
         _f_In_CS      = _rest[28]
-        # Coil volumes and cable inventory (present when len >= 55)
+        # Coil volumes and cable inventory (present when len >= 61)
         if len(_rest) >= 61:
             _V_TF_one       = _rest[33];  _V_CS_geom  = _rest[34]
             _V_steel_TF     = _rest[35];  _V_sc_TF    = _rest[36]
@@ -3833,6 +3907,7 @@ def _build_run_dict(config: GlobalConfig, results: tuple) -> dict:
         "f_In_TF":      _f(_f_In_TF),
         # Conductor cable fractions (wost = without steel) — CS
         "Steel_fraction_CS": _f(_sf_CS),
+        **_cs_fatigue,
         "f_sc_CS":      _f(_f_sc_CS),
         "f_cu_CS":      _f(_f_cu_CS),
         "f_He_pipe_CS": _f(_f_He_pipe_CS),
@@ -4304,6 +4379,12 @@ def _write_full_report(config, results, output_path, timestamp, input_file_path=
         ("CS axial stress sz_CS", "sz_CS", "Pa"),
         ("CS hoop stress st_CS", "st_CS", "Pa"),
         ("CS radial stress sr_CS", "sr_CS", "Pa"),
+        ("CS bore hoop stress, I = I_max (no residual)", "sigma_theta_max_CS", "Pa"),
+        ("CS bore hoop stress, I = 0 (no residual)", "sigma_theta_min_CS", "Pa"),
+        ("CS jacket wall t_jacket_CS", "t_jacket_CS", "m"),
+        ("CS stress cycles over plant life N_cycle_CS", "N_cycle_CS", "-"),
+        ("CS crack-growth life N_life_CS (n/a: inf or no check)", "N_life_CS", "-"),
+        ("CS fatigue cap sigma_fat_CS (n/a: inactive)", "sigma_fat_CS", "Pa"),
         ("CS SC fraction f_sc_CS", "f_sc_CS", "-"),
         ("CS Cu fraction f_cu_CS", "f_cu_CS", "-"),
         ("CS He-pipe fraction f_He_pipe_CS", "f_He_pipe_CS", "-"),
@@ -4773,6 +4854,16 @@ def save_run_output(config: GlobalConfig,
         print(f"[O]  ├ f_void    (interstitial He void)             : {f_void_CS*100:.2f} [%]", file=out)
         print(f"[O]  ├ f_He      (total He = pipe + void)           : {f_He_CS*100:.2f} [%]", file=out)
         print(f"[O]  └ f_In_cable (turn insulation)                 : {f_In_CS*100:.2f} [%]", file=out)
+        if len(results) >= 186:
+            (_N_cyc, _N_life, _st_max, _st_min,
+             _t_jck, _s_fat) = (float(np.real(v)) for v in results[180:186])
+            print(f"[O] CS fatigue (crack growth in the jacket, pulsed only)", file=out)
+            print(f"[O]  ├ sigma_theta at I = 0 / I_max (bore, no res.) : {_st_min/1e6:.1f} / {_st_max/1e6:.1f} [MPa]", file=out)
+            print(f"[O]  ├ t_jacket  (jacket wall)                      : {_t_jck*1e3:.2f} [mm]", file=out)
+            print(f"[O]  ├ N_cycle   (stress cycles, 2 per pulse)       : {_N_cyc:.4g}", file=out)
+            print(f"[O]  ├ N_life    (crack-growth life, before SF)     : {_N_life:.4g}", file=out)
+            print(f"[O]  └ sigma_fat (cap on sigma_theta at I_max)      : "
+                  + ("inactive" if _s_fat == np.inf else f"{_s_fat/1e6:.1f} [MPa]"), file=out)
         print("-------------------------------------------------------------------------", file=out)
         print(f"[O] L_cable_TF (total cable, all TF coils)          : {L_cable_TF/1e3:.3f} [km]", file=out)
         print(f"[O] L_cable_CS (total cable, all CS modules)        : {L_cable_CS/1e3:.3f} [km]", file=out)
@@ -5115,7 +5206,8 @@ def save_run_output(config: GlobalConfig,
         _lbl = {'density': 'nbar_line / n_lim  (density)',
                 'beta':    'betaN_total / betaN_limit',
                 'q':       f"q_limit / {'q95' if config.kink_parameter == 'q95' else 'q*'}",
-                'Ip':      'Ip / Ip_limit'}
+                'Ip':      'Ip / Ip_limit',
+                'CS_fatigue': 'SF_cycles x N_cycle_CS / N_life_CS'}
         for _k, _v in _fz['ratios'].items():
             print(f"[O] {_lbl[_k]:48s}: {_v:.3f} [-]", file=out)
         print(f"[O] {'Radial build closes (r_d, c, d > 0)':48s}: {_fz['build_ok']}", file=out)

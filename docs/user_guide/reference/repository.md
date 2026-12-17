@@ -20,13 +20,13 @@ The repository is structured as follows:
 
         D0FUS/
         |-- D0FUS_BIB/          Core library (physics, magnets, cost, figures)
-        |-- D0FUS_EXE/          Execution modules (run, scan, genetic)
+        |-- D0FUS_EXE/          Execution modules (run, scan, genetic, popcon, uncertainty)
         |-- D0FUS_INPUTS/       Input parameter files (ITER, EU-DEMO, ...)
         |-- D0FUS_OUTPUTS/      Outputs (one timestamped folder per run)
         |-- D0FUS.py            Main entry point (automatic mode detection)
         +-- requirements.txt
 
-The `D0FUS_BIB/` directory contains the physics library, structured as a standalone Python package. The `D0FUS_EXE/` directory provides three execution modes described in Section {ref}`Execution modes <sssec:chap1_modes>`. The `D0FUS_INPUTS/` directory ships example input files for the main benchmark machines, and `D0FUS_OUTPUTS/` is populated automatically with timestamped result folders at each execution.
+The `D0FUS_BIB/` directory contains the physics library, structured as a standalone Python package. The `D0FUS_EXE/` directory provides five execution modes described in Section {ref}`Execution modes <sssec:chap1_modes>`. The `D0FUS_INPUTS/` directory ships example input files for the main benchmark machines, and `D0FUS_OUTPUTS/` is populated automatically with timestamped result folders at each execution.
 
 Three installation paths are documented: a self-contained Spyder bundle (requiring no prior Python knowledge), a Miniforge conda environment (for users who manage multiple projects), and a headless `pip install` (for scripting and library usage). The version documented and used throughout the thesis is release 2.7.0, archived as the annotated tag `v2.7.0` of the repository and published on PyPI (`pip install d0fus==2.7.0`).
 

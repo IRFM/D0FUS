@@ -22,8 +22,11 @@ from D0FUS_BIB.D0FUS_radial_build_functions import (
     _bore_log_integral,
     calculate_E_mag_CS,
     calculate_E_mag_TF,
+    f_CS_ACAD,
+    f_CS_refined,
     f_J_coil_CS,
     f_J_coil_TF,
+    f_sigma_theta_CS_bore,
     get_copper_properties,
 )
 
@@ -120,6 +123,22 @@ def test_circe0d_lame_identity():
     assert np.max(np.abs(st - st_lame)) / np.max(np.abs(st_lame)) < 1e-10
 
 
+# ── CS bore hoop stress under the body force (Wilson 1983, Eq. 4.10) ──────────
+def test_cs_bore_stress_body_force():
+    # Equal to the single-layer CIRCE solution with the CS body-force profile,
+    # and to P R_i / d in the thin-shell limit.
+    for R_i, R_e, nu in ((1.3, 2.054, 0.29), (1.0, 1.61, 0.3), (2.0, 2.4, 0.3)):
+        B = 12.0
+        J = B / (μ0 * (R_e - R_i))
+        _, st, _, _, _ = F_CIRCE0D(20, [R_i, R_e], [J], [B], 0., 0., [200e9], nu, [0])
+        np.testing.assert_allclose(f_sigma_theta_CS_bore(J, B, R_i, R_e, nu), st[0],
+                                   rtol=1e-9)
+    R_i, d, B = 1.3, 0.005, 5.0
+    J = B / (μ0 * d)
+    np.testing.assert_allclose(f_sigma_theta_CS_bore(J, B, R_i, R_i + d, 0.3),
+                               B**2 / (2 * μ0) * R_i / d, rtol=0.01)
+
+
 # ── Stored magnetic energy anchors ───────────────────────────────────────────
 def test_e_mag_cs_iter():
     # ITER CS: 6.4 GJ at 13 T [Schultz, 21st SOFE (2005)], 6 %.
@@ -142,6 +161,24 @@ def test_e_mag_tf_iter():
     np.testing.assert_allclose(E_TF, 41e9, rtol=0.10)
 
 
+# ── Low-flux CS: thin winding, neither NaN nor a spurious thick root ─────────
+def test_cs_low_flux_thin_winding():
+    # MADE CS settings (Sarasola et al., IEEE TAS 30 (2020) 4200705): wedging,
+    # R_CS,ext = 2.7 m, J_wost = 85 MA/m2. Before 04.12.2026 the Academic model
+    # returned NaN below about 25 Wb, the Refined one a spurious thick CS
+    # below about 4 Wb.
+    from dataclasses import replace
+    from D0FUS_BIB.D0FUS_parameterization import DEFAULT_CONFIG
+    cfg = replace(DEFAULT_CONFIG, H_CS=17.92, f_swing_usable=1.0, Gap=0.10)
+    args = (3.0, 1.2, 2.0, 9.0, 13.0, 50.0, 600e6, "Manual", 85e6, 4.75,
+            "Wedging", 1.7, 6, 5.0, cfg)
+    for f in (f_CS_ACAD, f_CS_refined):
+        d = [float(f(0, 0, psi, 0, *args)[0]) for psi in (2.0, 10.0, 24.0, 60.0)]
+        assert all(np.isfinite(d)), (f.__name__, d)
+        assert all(0.0 < x < 0.05 for x in d), (f.__name__, d)
+        assert all(np.diff(d) > 0), (f.__name__, d)
+
+
 # ── ITER deck frozen radial-build anchors ────────────────────────────────────
 ITER_DECK = os.path.join(REPO_ROOT, "D0FUS_INPUTS", "1_run_ITER.txt")
 
@@ -149,6 +186,10 @@ ITER_DECK = os.path.join(REPO_ROOT, "D0FUS_INPUTS", "1_run_ITER.txt")
 @pytest.mark.skipif(not os.path.exists(ITER_DECK), reason="ITER reference deck not present")
 def test_iter_deck_frozen_radial_build():
     # Anti-drift guard on the frozen 2026-11 coil quantities (< 0.5 %).
+    # d_CS and B_CS re-frozen 2026-12: crack-growth fatigue sizing with the
+    # 30 000 design pulses and the JK2LB conduit data of the deck, and the
+    # body-force bore stress, in place of the fatigue knockdown (0.7532 m,
+    # 12.290 T before). The life of the CS meets the requirement.
     # Run in a fresh subprocess, as in the source block: in-process module
     # state can shift the CS sizing (see the note in the source).
     code = textwrap.dedent("""
@@ -156,10 +197,13 @@ def test_iter_deck_frozen_radial_build():
         import numpy as np
         from D0FUS_EXE.D0FUS_run import load_config_from_file, run
         res = run(load_config_from_file(%r), verbose=0)
-        frozen = {44: 0.9455, 45: 0.5145, 46: 0.3610, 51: 0.7532, 1: 12.290}
+        frozen = {44: 0.9455, 45: 0.5145, 46: 0.3610, 51: 0.4209, 1: 10.302}
         names = {44: 'c_TF', 45: 'c_WP', 46: 'c_Nose', 51: 'd_CS', 1: 'B_CS'}
         for i, v in frozen.items():
             np.testing.assert_allclose(float(res[i]), v, rtol=5e-3, err_msg=names[i])
+        N_cycle, N_life = float(res[180]), float(res[181])
+        assert N_cycle == 60000.0, N_cycle
+        assert 2 * N_cycle <= N_life <= 1.01 * 2 * N_cycle, N_life
     """) % (REPO_ROOT, ITER_DECK)
     env = dict(os.environ, MPLBACKEND="Agg", D0FUS_NO_BANNER="1")
     result = subprocess.run([sys.executable, "-c", code],

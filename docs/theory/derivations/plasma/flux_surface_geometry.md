@@ -53,7 +53,7 @@ $$
 V'(\rho) = 4\pi^2 R_0\, a^2\, \kappa\, \rho
 $$ (eq:Vprime_acad)
 
-and the total plasma volume reduces to the well-known textbook expression, hereafter the Wesson formula {footcite:p}`wesson2011tokamaks`,
+which integrates to the well-known textbook expression, hereafter the Wesson formula {footcite:p}`wesson2011tokamaks`,
 
 $$
 V_\mathrm{Wesson} = 2\pi^2 R_0\, \kappa\, a^2
@@ -85,7 +85,7 @@ $$
 V_\mathrm{O(\delta^2)} = 2\pi^2 R_0\, \kappa\, a^2 \left(1 - \frac{a \delta}{4 R_0} - \frac{\delta^2}{8}\right)
 $$ (eq:V_delta2)
 
-derived in {ref}`Derivation of the O(δ²) plasma volume <app:volume_delta2>` from the Miller Jacobian by expanding to second order in $\delta$. This expression provides a default whenever the precomputed Miller grid is not available, and it serves as a useful sanity check against the numerical integration. For the ITER baseline, the three formulas give
+derived in {ref}`Derivation of the O(δ²) plasma volume <app:volume_delta2>` from the Miller Jacobian by expanding to second order in $\delta$. This expression gives the plasma volume in Academic mode, where no Miller grid is computed, and it serves as a useful sanity check against the numerical integration. For the ITER baseline, the three formulas give
 
 $$
 \begin{aligned}
@@ -138,7 +138,7 @@ First-wall surface area $S_\mathrm{FW}$ as a function of triangularity $\delta$ 
 
 ## Summary of geometric outputs
 
-Six quantities are then available to every downstream physics module: the plasma volume $V$, the volume element $V'(\rho)$, the poloidal cross-section area derivative $\mathrm{d}A_\mathrm{pol}/\mathrm{d}\rho$, the poloidal arc length $L_\theta(\rho)$, the perimeter-averaged $\langle 1/R^2\rangle(\rho)$, and the first-wall surface area $S_\mathrm{FW}$. In Academic mode, all six are closed-form expressions in $(R_0, a, \kappa)$. In Refined mode, all six come from a single Miller Jacobian precomputation, run once per design point on a $500 \times 200$ grid in $(\rho, \theta)$. The computational overhead, of the order of a few tens of milliseconds, is negligible compared to the cost of the self-consistent solver itself, and it earns the code an honest treatment of shaping that propagates cleanly into every integral encountered in the physics chain.
+Six quantities are then available to every downstream physics module: the plasma volume $V$, the volume element $V'(\rho)$, the poloidal cross-section area derivative $\mathrm{d}A_\mathrm{pol}/\mathrm{d}\rho$, the poloidal arc length $L_\theta(\rho)$, the perimeter-averaged $\langle 1/R^2\rangle(\rho)$, and the first-wall surface area $S_\mathrm{FW}$. In Academic mode, all six are closed-form expressions in $(R_0, a, \kappa)$, the triangularity entering the volume only. In Refined mode, all six come from a single Miller Jacobian precomputation, run once per design point on a $500 \times 200$ grid in $(\rho, \theta)$. The computational overhead, of the order of a few tens of milliseconds, is negligible compared to the cost of the self-consistent solver itself, and it earns the code an honest treatment of shaping that propagates cleanly into every integral encountered in the physics chain.
 
 [^1]: The first of two approximations that Ramanujan published in his 1914 paper on modular equations and approximations to $\pi$ {footcite:p}`ramanujan1914modular`. He famously claimed that many of his formulas had been revealed to him in dreams by the family deity Namagiri, and would simply transcribe them upon waking: whether this one was among them is impossible to know. Whatever the route, its relative error stays below $0.04\,\%$ for any eccentricity, which makes it more accurate than any closed-form approximation derived in the following century.
 

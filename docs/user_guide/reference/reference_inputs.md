@@ -28,7 +28,7 @@ Adapted from T. Auclair, PhD thesis, Aix-Marseille Université (2026), Appendix 
 | Energy conf. scaling                 | —                                    | IPB98(y,2) {footcite:p}`iterphysicsbasis1999`             | —                            |
 | H-factor                             | $H$                                  | 1.1                                 | —                            |
 | $q_{95}$ formula                     | —                                    | ITER_1989 {footcite:p}`uckan1990iter`              | —                            |
-| Bootstrap model                      | —                                    | Sauter *et al.* {footcite:p}`sauter1999neoclassical`        | —                            |
+| Bootstrap model                      | —                                    | Sauter-Redl {footcite:p}`redl2021bootstrap`        | —                            |
 | Trapped fraction                     | —                                    | ASTRA {footcite:p}`fable_astra`                  | —                            |
 | *Plasma profiles*                    |                                      |                                     |                              |
 | Average temperature                  | $\bar{T}$                            | 12.82                               | keV                          |
@@ -55,12 +55,14 @@ Adapted from T. Auclair, PhD thesis, Aix-Marseille Université (2026), Appendix 
 | *CICC helium fractions*              |                                      |                                     |                              |
 | Cooling channel fraction             | $f_\mathrm{CC}$                      | 0.10                                | —                            |
 | Void fraction                        | $f_\mathrm{void}$                    | 0.30                                | —                            |
-| Insulation fraction                  | $f_\mathrm{In}$                      | 0.15                                | —                            |
+| Turn insulation fraction             | $f_\mathrm{In,c}$                    | 0.15                                | —                            |
+| WP insulation and clearance fraction | $f_\mathrm{In,WP}$                   | 0.15                                | —                            |
 | *Mechanical configuration$^\dagger$* |                                      |                                     |                              |
 | Radial build model                   | —                                    | Refined                             | —                            |
 | Type of architecture                 | —                                    | Wedging                             | —                            |
 | Steel grade                          | —                                    | 316L                                | —                            |
-| CS fatigue knockdown                 | —                                    | 2.0                                 | —                            |
+| CS fatigue check                     | —                                    | Crack growth, 316L constants        | —                            |
+| CS jacket residual stress            | $\sigma_\mathrm{res}$                | 240                                 | MPa                          |
 | *Operation and current drive*        |                                      |                                     |                              |
 | Operation mode                       | —                                    | Pulsed                              | —                            |
 | Plateau duration                     | $t_\mathrm{plateau}$                 | 7200                                | s                            |

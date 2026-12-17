@@ -22,7 +22,7 @@
 
 **D0FUS** (Design 0-dimensional for Fusion Systems) is a Python tokamak systems code for fast 0D/1D design-space exploration, covering plasma physics, superconducting magnet engineering, and techno-economic assessment. It is developed at CEA-IRFM.
 
-About 39 000 lines of pure Python: a core library of seven modules and over 500 functions, plus five execution modes. The code is fully documented in the PhD thesis of T. Auclair (2026), whose Appendix D serves as the reference manual; release **v2.7.0** is the version archived with the thesis.
+About 44 000 lines of pure Python at release 3.4.0: a core library of seven modules and about 700 functions, plus five execution modes. The PhD thesis of T. Auclair (2026) documents release **v2.7.0**, the version archived with the thesis.
 
 **Documentation: [d0fus.readthedocs.io](https://d0fus.readthedocs.io)**. Installation, user guide, the models with their derivations, the verification benchmarks, and an API reference generated from the code at every release.
 
@@ -79,7 +79,7 @@ from D0FUS_BIB.D0FUS_parameterization import DEFAULT_CONFIG
 from D0FUS_EXE import D0FUS_run
 
 cfg = replace(DEFAULT_CONFIG, R0=8.0, Bmax_TF=13.0, Supra_choice="REBCO")
-results = D0FUS_run.run(cfg)   # tuple of 165 outputs (np.nan if no solution)
+results = D0FUS_run.run(cfg)   # tuple of 180 outputs (np.nan if no solution)
 ```
 
 > Input decks (`D0FUS_INPUTS/`) are not shipped in the PyPI package: clone the repository to get them.
@@ -121,7 +121,7 @@ The mode is detected from the content of the input file. Text after `#` is a com
 
 | Mode | Purpose | Trigger in the deck |
 |------|---------|---------------------|
-| **RUN** | Single design point, 165 outputs, report files, 19 figures | Fixed values only (`R0 = 9`) |
+| **RUN** | Single design point, 180 outputs, report files, 19 figures | Fixed values only (`R0 = 9`) |
 | **SCAN** | 2D feasibility map, 108 registered output quantities | Exactly 2 entries `[min, max, n_points]`, other than the POPCON pair |
 | **OPTIMIZATION** | Genetic cost minimisation (DEAP) | 2+ entries `[min, max]` |
 | **POPCON** | Operating map (n̄, T̄) at fixed machine | `nbar_line` and `Tbar` written `[min, max, n_points]` |
@@ -170,7 +170,7 @@ Each model carries its own selector in `GlobalConfig`; the factories `preset_aca
 
 | Model | Academic | Refined |
 |-------|----------|---------|
-| Plasma geometry | Elliptical torus | Miller flux surfaces, κ(ρ), δ(ρ) |
+| Plasma geometry | Concentric ellipses, volume to O(δ²) | Miller flux surfaces, κ(ρ), δ(ρ) |
 | Volume element | V′ = 4π²R₀a²κρ | Numerical Miller Jacobian |
 | Bootstrap current | Segal-Cerfon-Freidberg fit | Sauter (1999/2002) refitted by Redl (2021) |
 | q(ρ) profile | Parametric j(ρ) ∝ (1−ρ²)^αJ | Self-consistent Picard on j_Ω + j_CD + j_bs |
@@ -182,7 +182,7 @@ Each model carries its own selector in `GlobalConfig`; the factories `preset_aca
 
 ## Inputs
 
-All parameters live in one typed dataclass, `GlobalConfig` (165 fields), each with a physically motivated default. A deck overrides only what it names; everything else keeps its default, so a complete machine fits in a few lines:
+All parameters live in one typed dataclass, `GlobalConfig` (177 fields), each with a physically motivated default. A deck overrides only what it names; everything else keeps its default, so a complete machine fits in a few lines:
 
 ```ini
 R0 = 7
@@ -258,7 +258,7 @@ Full derivations, validity domains and references: [Models](https://d0fus.readth
 
 To cite D0FUS, use `CITATION.cff` (GitHub's *Cite this repository* button) or cite the thesis:
 
-> T. Auclair, *Apport des supraconducteurs à haute température critique au dimensionnement de machines de fusion nucléaire par confinement magnétique*, PhD thesis, Aix-Marseille Université / CEA-IRFM, 2026.
+> T. Auclair, *Apport des supraconducteurs à haute température critique au dimensionnement de tokamaks électrogènes*, PhD thesis, Aix-Marseille Université / CEA-IRFM, defended on 30 October 2026.
 
 ---
 

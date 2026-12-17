@@ -1,7 +1,7 @@
 """
 D0FUS_uncertainty.py -- Uncertainty quantification around a single design point.
 
-Fourth execution mode (RUN / SCAN / OPTIMIZATION / UNCERTAINTY), self-contained
+Fifth execution mode (RUN / SCAN / POPCON / OPTIMIZATION / UNCERTAINTY), self-contained
 in the same spirit as the other input files: the user pastes a complete RUN deck
 (the design point), then appends the parameters to study, written as
 distributions or model envelopes, and the study controls (n_samples, seed,

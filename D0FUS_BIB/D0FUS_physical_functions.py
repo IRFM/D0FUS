@@ -5009,18 +5009,18 @@ def f_etaCD_effective(config, a, R0, B0, nbar, Tbar, nu_n, nu_T, Z_eff, *,
     * ``'Multi'`` : power-weighted average of LH, EC, and NBI contributions.
                     ICRH (f_heat_ICR) heats but drives no current (γ_ICR = 0).
 
-    .. warning:: **Development status (2026)**
-
-       Only ``'Academic'`` is fully verified and recommended for production
-       runs, parameter scans, and publications.
+    .. note:: **Verification status**
 
        The technology-specific branches (``'LHCD'``, ``'ECCD'``, ``'NBCD'``,
        ``'Multi'``) follow the METIS efficiency models (Giruzzi ECCD,
-       Stix–Cordey NBCD, LH n_∥ model). The NBCD efficiency agrees with
-       the IPDG89 formula used by PROCESS within 4 % on three machine
-       cases (ITER 1 MeV D, ARC 150 keV D, EU-DEMO 1 MeV D). ECCD has no
-       independent check. ``'Academic'`` remains the recommended default
-       for scans and quick studies.
+       Stix–Cordey NBCD, LH n_∥ model). Run alone at ITER Q = 10
+       parameters, they reproduce the METIS LH and EC efficiencies and the
+       NBI efficiency within 2 % (docs, Verification, Plasma module). The
+       LH and EC lines check the implementation, the NBI line is a
+       model-to-model comparison. The NBCD efficiency also agrees with the
+       IPDG89 formula used by PROCESS within 4 % on three machine cases
+       (ITER 1 MeV D, ARC 150 keV D, EU-DEMO 1 MeV D). ``'Academic'``
+       remains the default, for scans and quick studies.
 
     The NBCD and ECCD efficiencies are local and are returned normalised
     with the volume-averaged density, so that every source follows
@@ -5416,14 +5416,15 @@ def f_P_sep(P_fus, P_CD, P_rad=0.0, f_charged=None):
         Total auxiliary heating and current drive power injected [MW].
     P_rad : float, optional
         Radiated power [MW] (default 0 → upper-bound estimate).
-        Pass P_rad_core for true P_sep; pass P_rad_total for P_div.
+        Pass P_rad_total for P_sep (as the run module does), the core
+        share coreradiationfraction × P_rad_core for P_loss.
     f_charged : float or None, optional
         Charged-product fraction (f_fuel_power_split). None → D-T.
 
     Returns
     -------
     float
-        Net power [MW] — P_sep or P_div depending on the P_rad input.
+        Net power [MW]: P_sep or P_loss, depending on the P_rad input.
 
     References
     ----------
@@ -8700,17 +8701,19 @@ def f_q95(B0, Ip, R0, a, kappa_edge, delta_edge,
         Triangularity at ψ_N = 0.95.  Used by ITER_1989.
         Default: f_Delta_95(delta_edge) = delta_edge / 1.5.
     Option_q95 : str, optional
-        Formula selector (default 'Sauter'):
+        Formula selector (default 'Sauter' here, 'ITER_1989' in GlobalConfig):
         'Sauter'    — Sauter, Fusion Eng. Des. 112 (2016) 633, Eq. (30).
-                      Fit on CHEASE equilibria using LCFS shaping parameters.
-                      Recommended for 0D systems studies of shaped H-mode plasmas.
+                      Fit on CHEASE equilibria using LCFS shaping parameters,
+                      negative triangularity included. Overshoots the published
+                      ITER and SPARC equilibrium values by 15 to 20 %.
                       The squareness parameter is set to w₀₇ = 1 (no squareness
                       correction), so the [1 + 0.55(w₀₇ − 1)] factor in Eq. (30)
                       reduces to unity.
         'ITER_1989' — ITER Physics Design Guidelines, Uckan (1989/1991),
                       Eq. (4) in Sauter (2016).  Uses κ₉₅, δ₉₅.
                       Also adopted by Johner (2011) / HELIOS [ref. 5 in Sauter].
-                      Use to cross-check against HELIOS outputs or CEA benchmarks.
+                      Reproduces the published ITER and SPARC equilibrium
+                      values within 7 %, hence the GlobalConfig default.
 
     Returns
     -------

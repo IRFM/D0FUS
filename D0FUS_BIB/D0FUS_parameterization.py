@@ -131,11 +131,12 @@ class GlobalConfig:
     Parameters are grouped into:
       1. Primary scan variables     – geometry, field, power, confinement
       2. Physics & operation mode   – profiles, bootstrap, scaling laws
+      2a. Safety factor profile     – academic or refined q(ρ) and j(ρ)
       2b. Plasma geometry model     – Academic vs Miller (D0FUS) volume integrals
       3. Plasma stability limits    – beta, q, Greenwald
       4. Plasma composition         – Zeff, mass, radiation, impurities
       5. Magnetic flux model        – Ejima constant, resistivity
-      6. Structural materials       – steel properties, fatigue
+      6. Structural materials       – steel properties, CS fatigue
       7. TF coil engineering        – stress partition, backplate
       8. Central Solenoid           – clearance, sub-modules
       9. Superconductor conditions  – temperatures, fractions, quench
@@ -144,7 +145,9 @@ class GlobalConfig:
      12. Plasma-facing components   – divertor geometry
      13. Maintenance constraints    – ripple, port access
      14. Disruption RE diagnostic   – thermal quench parameters (indicative)
-     15. Techno-economic cost model – Sheffield (2016), post-convergence
+     15. Techno-economic cost model – Sheffield (2016) or Whyte (2024), post-convergence
+     16. Component lifetimes        – blanket, divertor, availability
+     17. Radial build sublayers     – SOL and first-wall shape factor
     """
 
     # ── 1. Primary scan variables ────────────────────────────────────────────
@@ -248,7 +251,8 @@ class GlobalConfig:
 
     # ── 2b. Plasma geometry model ────────────────────────────────────────────
     # Controls volume integrals and cross-section area elements.
-    # 'Academic' : Cylindrical-torus approx, V = 2π²R₀κa²
+    # 'Academic' : Concentric ellipses (cylindrical weight 2ρ), volume to O(δ²),
+    #              V = 2π²R₀κa²(1 − aδ/(4R₀) − δ²/8)
     # 'refined'  : Full Miller flux-surface parameterisation (Miller 1998).
     #              Numerically computed V'(ρ) with radial κ(ρ), δ(ρ) profiles.
     Plasma_geometry : str = 'refined'           # 'Academic' or 'refined'
@@ -319,9 +323,10 @@ class GlobalConfig:
     #   0.6 (default) : PROCESS-aligned core-region radius, optimistic
     #                   (less radiation subtracted, lower required Ip).
     #   1.0           : conservative, all radiation subtracted from P_loss.
-    #                   Can make f_GW-targeted decks infeasible: the ITER
-    #                   example deck cannot reach f_GW = 0.85 near 1.0.
-    # ITER-deck sensitivity 0.6 -> 0.85: Ip +6 %, L-H margin -12 %.
+    #                   On the ITER example deck (f_GW = 0.85) it raises Ip
+    #                   from 14.7 to 16.5 MA (release 3.3.4).
+    # ITER-deck sensitivity 0.6 -> 0.85 (deck value): Ip +6 %, P_sep/P_LH
+    # from 1.24 to 1.11 (release 3.3.4).
     rho_rad_core : float = 0.6  # Core/edge radiation boundary, toroidal-flux label rho_tor [-]
     # Fraction of computed core radiation (ρ < rho_rad_core) subtracted from
     # P_loss in the confinement power balance (τ_E, scaling-law inversion):
@@ -353,10 +358,9 @@ class GlobalConfig:
     Chosen_Steel_CS      : str   = '316L'   # CS jacket steel: '316L', 'N50H', 'Manual'
     σ_manual_TF          : float = 1500.0   # TF steel allowable stress [MPa], used if Chosen_Steel_TF = 'Manual'
     σ_manual_CS          : float = 1500.0   # CS steel allowable stress [MPa], used if Chosen_Steel_CS = 'Manual'
-    nu_Steel             : float = 0.29     # Steel Poisson's ratio [-] (only used in CIRCE model)
+    nu_Steel             : float = 0.29     # Steel Poisson's ratio [-] (CIRCE model, and the CS bore stress of the refined model)
     Young_modul_Steel    : float = 200e9    # Steel Young's modulus [Pa] (only used in CIRCE model)
     Young_modul_GF       : float = 90e9     # S-glass fiber Young's modulus [Pa] (only used in CIRCE model)
-    fatigue_CS           : float = 2.0      # CS fatigue knockdown, pulsed wedging and light bucking [-]
     # ── Steel allowable safety factors ───────────────────────────────────────
     # Dimensionless knockdown applied to the steel mechanical allowable inside
     # the TF and CS thickness solvers: σ_eff = σ_allowable / SF.
@@ -372,11 +376,40 @@ class GlobalConfig:
     # Default 1.0 preserves backward compatibility (raw material allowable used
     # directly). Realistic engineering value for both TF and CS large-magnet
     # CICC designs is ≈ 1.5 (composition of the four contributions above).
-    # The CS fatigue knockdown (fatigue_CS) multiplies on top of SF_CS, since
-    # the two factors address disjoint phenomena: primary static stress (SF)
-    # versus cyclic damage accumulation (fatigue_CS).
+    # SF_CS acts on the static Tresca check only. CS fatigue is a separate
+    # crack-growth check, below.
     SF_TF                : float = 1.0      # Safety factor on TF steel allowable [-] (suggested ≈ 1.5 for realistic CICC packing)
     SF_CS                : float = 1.0      # Safety factor on CS steel allowable [-] (suggested ≈ 1.5 for realistic CICC packing)
+    # ── CS fatigue: crack growth in the conductor jacket (pulsed only) ───────
+    # Paris law with Walker R-ratio correction and Newman-Raju (NASA TM-85793,
+    # 1984) stress-intensity factors, under the ITER magnet structural design
+    # criteria (Jong et al., IEEE SOFE 2007; ITER DDD 11-3, 2013), as applied
+    # to the EU-DEMO CS by Sarasola et al., IEEE TAS 30 (2020) 4200705. A
+    # surface and an embedded flaw grow in the jacket wall. The life must
+    # exceed SF_cycles_CS x the stress cycles over the plant life, two per
+    # pulse. Otherwise the CS is resized with a cap on its peak hoop stress.
+    # Steel constants (Paris C and m at R = 0.1, Walker exponent, K_IC, weld
+    # residual stress) follow Chosen_Steel_CS (Steel_crack_growth).
+    sigma_res_CS         : float = None     # Weld residual stress in the CS jacket [MPa]. None = steel value:
+                                            # N50H 465 (ITER MSDC: room-temperature yield of the weld, ITER DDD 11-3
+                                            # Table 6-3), 316L 240 (Sarasola et al. 2020), 'Manual' 465
+    A_flaw_surf_CS       : float = 2.0      # Initial surface flaw area, before SF_flaw_CS [mm²] (ITER CS conduit NDE
+                                            # limit, ITER DDD 11-3 Table 6-37; Sarasola et al. 2020)
+    A_flaw_emb_CS        : float = 5.0      # Initial embedded flaw area, before SF_flaw_CS [mm²] (same sources)
+    c_a_flaw_CS          : float = 3.0      # Initial flaw aspect ratio c/a [-] (ITER MSDC, ITER DDD 11-3 p. 6-85)
+    SF_flaw_CS           : float = 2.0      # Safety factor on the initial flaw area [-] (ITER MSDC, Jong et al. 2007)
+    SF_KIC_CS            : float = 1.5      # Safety factor on the fracture toughness K_IC [-] (same)
+    SF_cycles_CS         : float = 2.0      # Safety factor on the number of stress cycles [-] (same)
+    N_pulse_CS           : float = None     # CS design pulses [-]. None = T_life [s] x Av x Util_factor x
+                                            # Dwell_factor / Temps_Plateau_input, T_life in s with 8760 h per year.
+                                            # Set it to benchmark a machine with a published design basis
+                                            # (ITER: 30 000 pulses, ITER DDD 11-3)
+    # Crack-growth constants of the 'Manual' CS steel, N50H values by default
+    # (Wu et al., Appl. Sci. 15 (2025) 5201, mean fit at 4.2 K; CFETR K_IC requirement)
+    C_Paris_manual_CS    : float = 8.79e-15 # Paris coefficient at R = 0.1 [m/cycle, ΔK in MPa m^0.5]
+    m_Paris_manual_CS    : float = 4.19     # Paris exponent [-]
+    gamma_W_manual_CS    : float = 0.5      # Walker exponent, 0 < gamma_W <= 1 [-]
+    K_IC_manual_CS       : float = 150.0    # Fracture toughness at 4.2 K [MPa m^0.5]
 
     # ── 7. TF coil engineering ───────────────────────────────────────────────
     Radial_build_model   : str   = 'refined' # Stress model: 'academic', 'refined', 'CIRCE'
@@ -386,7 +419,7 @@ class GlobalConfig:
     Supra_choice_CS      : str   = 'same'    # CS superconductor, 'same' = Supra_choice
     J_wost_Manual_CS     : float = None      # CS current density if Manual [A/m²], J_wost_Manual when None
 
-    coef_inboard_tension : float = 0.5      # Inboard/outboard vertical stress ratio [-]
+    coef_inboard_tension : float = 0.5      # Inboard share of the total vertical TF force [-]
     F_CClamp             : float = 0.0      # C-clamp structural limit [N]
                                             # Typical: 30e6 (DDD ITER) to 60e6 N (Bachmann 2023, FED)
     n_shape_TF           : float = 1.0      # TF conductor shape factor (1 = square, 0 = optimal) [-]
@@ -474,10 +507,11 @@ class GlobalConfig:
     # ── 10. Power conversion ─────────────────────────────────────────────────
     eta_T     : float = None   # Gross thermal-to-electric efficiency [-], blanket concept value when None
     M_blanket : float = None   # Blanket energy multiplication [-], blanket concept value when None
-    eta_RF    : float = 0.4    # Wall-plug efficiency for Multi CD modes [-] (reserved)
+    eta_RF    : float = 0.4    # Wall-plug efficiency of the LHCD, ECCD, NBCD and Multi CD modes [-]
 
     # ── 11. Auxiliary heating and current drive ──────────────────────────────
-    # Technology-specific models ('LHCD', 'ECCD', 'NBCD', 'Multi') are under development
+    # Technology-specific models ('LHCD', 'ECCD', 'NBCD', 'Multi'): METIS efficiency models,
+    # checked against METIS at ITER Q = 10 (docs, Verification, Plasma module)
     CD_source   : str   = 'Academic'  # CD model: 'Academic' | 'LHCD' | 'ECCD' | 'NBCD' | 'Multi'
     # ── Academic (technology-agnostic) heating/CD ────────────────────────────
     # I_CD = γ_CD_acad × P_aux / (R₀ × n̄_e);  P_wallplug = P_aux / η_WP_acad
@@ -710,12 +744,22 @@ _DEPRECATED_KEYS = {
     'f_gap': 'f_In_WP',      # renamed in v2.6: WP-level insulation allowance,
 }                            #                  not a generic manufacturing gap
 
+# Keys whose meaning also changed. Up to release 2.2, f_In was the whole
+# insulation fraction. Release 2.3 split it into turn insulation (f_In, 0.05)
+# and WP insulation (f_gap, 0.15), so a 2.2 deck with f_In = 0.15 now counts
+# 0.15 + 0.15 (ITER-calibrated split: 0.05 + 0.15).
+_DEPRECATED_NOTES = {
+    'f_In': (" Up to release 2.2 f_In was the whole insulation fraction:"
+             " f_In_WP (default 0.15) now adds to it."),
+}
+
 
 def resolve_deprecated_key(key):
     """Map a deprecated input-deck key onto its current GlobalConfig name.
 
-    A warning is emitted whenever an alias is hit, so that replaying an old
-    deck against a newer code version can never change the physics silently.
+    A warning line is printed whenever an alias is hit, so that replaying an
+    old deck against a newer code version can never change the physics
+    silently. A DeprecationWarning alone is hidden by default.
 
     Parameters
     ----------
@@ -731,11 +775,11 @@ def resolve_deprecated_key(key):
     new_key = _DEPRECATED_KEYS.get(key)
     if new_key is None:
         return key
+    message = (f"Input-deck key '{key}' is deprecated and was read as "
+               f"'{new_key}'.{_DEPRECATED_NOTES.get(key, '')} Please update the deck.")
+    print(f"  [warn]   {message}")
     import warnings
-    warnings.warn(
-        f"Input-deck key '{key}' is deprecated and was read as '{new_key}'. "
-        f"Please update the deck.",
-        DeprecationWarning, stacklevel=2)
+    warnings.warn(message, DeprecationWarning, stacklevel=2)
     return new_key
 
 
@@ -837,7 +881,7 @@ def coerce_input_value(key, raw_value):
 
 # Sub-modes overridden by each preset (single source of truth).
 _PRESET_ACADEMIC_SUBMODES = dict(
-    # Geometry: cylindrical-torus closed forms (no Miller, no triangularity).
+    # Geometry: closed forms on concentric ellipses (no Miller), volume to O(δ²).
     Plasma_geometry        = 'Academic',
     Radial_build_model     = 'academic',
     # Profiles: L-mode parabolic shapes, no pedestal.
@@ -846,7 +890,7 @@ _PRESET_ACADEMIC_SUBMODES = dict(
     Bootstrap_choice       = 'Segal',
     # Trapped fraction: simple closed-form expression (Fable / ASTRA).
     trapped_fraction_model = 'ASTRA',
-    # Plasma current scaling: legacy Uckan (1989) shape correction.
+    # q95 formula: Uckan (1989) ITER-89 shape correction (GlobalConfig default).
     Option_q95             = 'ITER_1989',
     # Resistivity: pure Spitzer, no neoclassical trapped-particle correction.
     eta_model              = 'spitzer',
@@ -858,7 +902,7 @@ _PRESET_ACADEMIC_SUBMODES = dict(
 )
 
 _PRESET_REFINED_SUBMODES = dict(
-    # Geometry: full Miller flux-surface parameterisation with smoothstep5 profiles.
+    # Geometry: full Miller flux-surface parameterisation with PCHIP profiles.
     Plasma_geometry        = 'refined',
     Radial_build_model     = 'refined',
     # Profiles: H-mode pedestal-aware shapes.
@@ -869,8 +913,10 @@ _PRESET_REFINED_SUBMODES = dict(
     # Trapped fraction: Sauter (2002) numerical fit, valid for shaped flux
     # surfaces.
     trapped_fraction_model = 'Sauter2002',
-    # Plasma current scaling: Sauter (2016) edge-shaping formulation.
-    Option_q95             = 'Sauter',
+    # q95 formula: ITER-89 (Uckan 1990), within 7 % of the published ITER and
+    # SPARC equilibria where the Sauter (2016) fit overshoots by 15 to 20 %
+    # (docs, Verification, Plasma module). 'Sauter' stays selectable.
+    Option_q95             = 'ITER_1989',
     # Resistivity: Sauter (1999) + Redl (2021) refitted neoclassical fit.
     eta_model              = 'redl',
     # Heating and current drive: physics-based combined LH/EC/NB/IC; the user

@@ -10,29 +10,33 @@ Adapted from T. Auclair, PhD thesis, Aix-Marseille Université (2026), Appendix 
 :::
 
 
-This page lists the six modules of the library and the domain each one covers, in the order in which a design-point evaluation traverses them.
+This page lists the seven modules of the library and the domain each one covers, in the order in which a design-point evaluation traverses them.
 
-:::{table} D0FUS modules (v2.1). Line counts are rounded. Function counts include all top-level callable routines (public and internal helpers). All files are prefixed with `D0FUS_`.
+:::{table} D0FUS modules (release 3.4.0). Line counts are rounded. Function counts include all top-level callable routines (public and internal helpers). All files are prefixed with `D0FUS_`.
 :name: tab:module_summary
 :align: center
 
-| Module                     | Lines | Functions | Role                |
-|:---------------------------|:------|:----------|:--------------------|
-| *Library (`D0FUS_BIB/`)*   |       |           |                     |
-| `parameterization`         | 500   | —         | Configuration       |
-| `physical_functions`       | 7 500 | 121       | Plasma functions    |
-| `radial_build_functions`   | 5 000 | 52        | Coil functions      |
-| `cost_functions`           | 780   | 19        | Economic functions  |
-| `figures`                  | 4 000 | 42        | Plot functions      |
-| *Execution (`D0FUS_EXE/`)* |       |           |                     |
-| {py:obj}`run <D0FUS_EXE.D0FUS_run.run>`                      | 2 800 | —         | Single design point |
-| `scan`                     | 2 300 | —         | 2D parameter sweep  |
-| `genetic`                  | 1 300 | —         | Design optimisation |
+| Module                     | Lines  | Functions | Role                    |
+|:---------------------------|:-------|:----------|:------------------------|
+| *Library (`D0FUS_BIB/`)*   |        |           |                         |
+| `parameterization`         | 1 600  | 11        | Configuration           |
+| `machine_presets`          | 1 800  | 23        | Reference machines      |
+| `physical_functions`       | 10 500 | 168       | Plasma functions        |
+| `radial_build_functions`   | 7 700  | 91        | Coil functions          |
+| `cost_functions`           | 620    | 13        | Economic functions      |
+| `power_flow`               | 620    | 14        | Power-flow diagrams     |
+| `figures`                  | 7 200  | 92        | Plot functions          |
+| *Execution (`D0FUS_EXE/`)* |        |           |                         |
+| {py:obj}`run <D0FUS_EXE.D0FUS_run.run>` | 5 600  | 31        | Single design point     |
+| `scan`                     | 2 800  | 20        | 2D parameter sweep      |
+| `popcon`                   | 500    | 4         | Operating maps          |
+| `genetic`                  | 3 400  | 42        | Design optimisation     |
+| `uncertainty`              | 1 100  | 30        | Monte Carlo propagation |
 :::
 
 All third-party dependencies are centralised in a single file (`D0FUS_import.py`), which every other module imports. The library relies on a deliberately limited set of packages from the standard scientific Python ecosystem: NumPy and SciPy for numerical computation (integration, interpolation, root-finding, optimisation), Matplotlib for visualisation and DEAP for the genetic algorithm. No domain-specific or in-house framework is required, so that the code can be installed and run on any machine with a standard scientific Python distribution (e.g. Anaconda). Python 3.10 or later is required.
 
-The parameterization module defines the interface between the user and the code. Every user-adjustable parameter in D0FUS is gathered into a single Python object called {py:obj}`GlobalConfig <D0FUS_BIB.D0FUS_parameterization.GlobalConfig>`, which contains 165 typed fields grouped into 17 categories. The complete list of fields, with their physical meaning, units and default values, is given in {ref}`GlobalConfig fields <chap:globalconfig>`. Every field carries a physically motivated default value inspired by ITER and EU-DEMO, so that a user who wants to evaluate, say, an ITER-like configuration only needs to specify the handful of parameters that differ from the defaults:
+The parameterization module defines the interface between the user and the code. Every user-adjustable parameter in D0FUS is gathered into a single Python object called {py:obj}`GlobalConfig <D0FUS_BIB.D0FUS_parameterization.GlobalConfig>`, which contains 177 typed fields grouped into 17 categories. The complete list of fields, with their physical meaning, units and default values, is given in {ref}`GlobalConfig fields <chap:globalconfig>`. Every field carries a physically motivated default value inspired by ITER and EU-DEMO, so that a user who wants to evaluate, say, an ITER-like configuration only needs to specify the handful of parameters that differ from the defaults:
 
         R0 = 6.2
         a  = 2.0
@@ -48,7 +52,7 @@ The radial build module handles the engineering sizing of the superconducting ma
 
 The cost module provides the techno-economic evaluation of a converged design point (Section {ref}`Performance: net electric power and cost <ssec:chap1_cost>`). Developed by Mattéo Fletcher (GeePs, CentraleSupélec, private communication, 2026), it implements a classical Sheffield model  {footcite:p}`sheffield2016generic` and a simplified surface-proportional model adapted from Whyte {footcite:p}`whyte2024fusion`. The cost calculation is performed after convergence and does not feed back into the physics.
 
-The figures module provides the graphical output of the code. It produces two types of figures: ten diagnostic plots generated automatically after each single-point calculation (plasma cross-section, flux surfaces, kinetic profiles, $q(\rho)$, radiation profiles, TF and CS engineering drawings), and a library of standalone parametric plots for model comparisons and benchmark tables.
+The figures module provides the graphical output of the code. It produces two types of figures: nineteen diagnostic plots generated automatically after each single-point calculation (including the plasma cross-section, flux surfaces, kinetic profiles, $q(\rho)$, radiation profiles, TF and CS engineering drawings), and a library of standalone parametric plots for model comparisons and benchmark tables.
 
 ```{rubric} References
 ```

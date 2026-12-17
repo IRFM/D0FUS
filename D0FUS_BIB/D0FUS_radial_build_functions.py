@@ -146,6 +146,7 @@ _GRADED_DAMPING = 0.2   # Picard under-relaxation, see _solve_graded_wp
 
 
 def _solve_graded_wp(R_ext, B_max, J_max, sigma_max, omega, n, ln_term,
+                     coef_inboard_tension=0.5,
                      dR=5e-4, alpha_min=0.01, max_iter=60, tol=1e-4):
     """
     Graded TF winding pack: α(R) varies to saturate Tresca everywhere.
@@ -166,6 +167,9 @@ def _solve_graded_wp(R_ext, B_max, J_max, sigma_max, omega, n, ln_term,
                         (Auclair et al. 2026, Table 1 and Eqs. 23, 45).
     n : float           Conductor geometry factor for γ(α, n).
     ln_term : float     ln((R_0 + a + b) / R_ext).
+    coef_inboard_tension : float
+                        Inboard share of the total vertical force [-]
+                        (1/2 for a Princeton D coil, federici2026iter).
     dR : float          Radial integration step [m].
     alpha_min : float   Minimum conductor fraction [-].
     max_iter : int      Maximum Picard iterations for σ_z.
@@ -185,8 +189,8 @@ def _solve_graded_wp(R_ext, B_max, J_max, sigma_max, omega, n, ln_term,
         denom = R_ext**2 - R_sep**2
         if denom <= 0 or f_steel <= 0:
             return 0.0
-        return (omega / f_steel) * B_max**2 * R_ext**2 \
-               / (2 * μ0 * denom) * ln_term
+        return (omega / f_steel) * coef_inboard_tension * B_max**2 * R_ext**2 \
+               / (μ0 * denom) * ln_term
 
     def integrate(sigma_z):
         # ----------------------------------------------------------------
@@ -838,8 +842,7 @@ def _unpack_CS_config(config):
     dict
         Keys: Gap, I_cond, V_max, f_He_pipe, f_void, f_In_cable,
         T_hotspot, RRR, Marge_T_He, Marge_T_Nb3Sn, Marge_T_NbTi,
-        Marge_T_REBCO, Eps, Tet, n_shape_CS, fatigue_CS,
-        Operation_mode, f_swing_usable, SF_CS.
+        Marge_T_REBCO, Eps, Tet, n_shape_CS, f_swing_usable, SF_CS.
     """
     # f_swing_usable fallback: 0.75 (25% of bipolar swing reserved for control).
     # Used to absorb gracefully any legacy config instance that does not
@@ -877,18 +880,14 @@ def _unpack_CS_config(config):
         Eps            = config.Eps,
         Tet            = config.Tet,
         n_shape_CS     = config.n_shape_CS,
-        # Fatigue knockdown factor and operation mode — consumed by
-        # the stress residual / f_sigma_diff closures in each CS solver.
-        fatigue_CS     = config.fatigue_CS,
-        Operation_mode = config.Operation_mode,
         # Fraction of the CS bipolar swing usable for the inductive
         # flux budget. Applied in _CS_geometry_init via
         #   ΨCS_capacity = ΨCS_plasma / f_swing_usable.
         f_swing_usable = f_swing_usable_val,
         # Steel allowable safety factor for the CS structural jacket.
         # Applied at the top of each f_CS_* solver as σ_CS ← σ_CS / SF_CS.
-        # Composes multiplicatively with fatigue_CS in pulsed wedging and
-        # light bucking (see _cs_allowable).
+        # Static Tresca check only: fatigue is the crack-growth check of
+        # f_CS_crack_life.
         SF_CS          = SF_CS_val,
     )
 
@@ -901,6 +900,23 @@ if __name__ == "__main__":
 #%% Steel
 
 def Steel(Chosen_Steel, σ_manual):
+    """
+    Allowable stress of the coil structural steel.
+
+    σ_lim = 2/3 σ_yield at 4.2 K, after the ITER magnet structural design
+    criteria (Jong et al., IEEE SOFE 2007): 316L, σ_yield ≈ 990 MPa, gives
+    660 MPa. N50H (CHSN01), σ_yield ≈ 1500 MPa, gives 1000 MPa
+    (Sutcliffe et al., IEEE TAS 36, 2025).
+
+    Parameters
+    ----------
+    Chosen_Steel : str    '316L', 'N50H' or 'Manual'.
+    σ_manual     : float  Allowable stress of the 'Manual' option [MPa].
+
+    Returns
+    -------
+    σ : float  Allowable stress [Pa].
+    """
     if Chosen_Steel == '316L':
         σ = 660*1e6        # Mechanical limit of the steel considered in [Pa]
     elif Chosen_Steel == 'N50H':
@@ -913,6 +929,101 @@ def Steel(Chosen_Steel, σ_manual):
             "Valid options: '316L', 'N50H', 'Manual'."
         )
     return(σ)
+
+
+def Steel_crack_growth(Chosen_Steel, C_manual, m_manual, gamma_W_manual,
+                       K_IC_manual):
+    """
+    Fatigue crack-growth constants of the CS jacket steel at 4.2 K.
+
+    Paris law with the Walker R-ratio correction, written at the load ratio
+    R_ref = 0.1 of the measured constants (CS_CRACK_R_REF):
+        da/dN = C_ref [(1 - R_ref) / (1 - R)]^(m (1 - gamma_W)) ΔK^m.
+
+    316L: 316LN values of the ITER material database, used for the EU-DEMO
+    CS (Sarasola et al., IEEE TAS 30 (2020) 4200705, Table I) and as the
+    PROCESS default. gamma_W = 0.5 and K_IC = 150 MPa m^0.5 as for the
+    EU-DEMO 2024 CS (Coleman et al., Nucl. Fusion 65 (2025) 036039). Weld
+    residual stress 240 MPa (Sarasola et al. 2020).
+    N50H (CHSN01): mean fit at 4.2 K and R = 0.1 of Wu et al., Appl. Sci.
+    15 (2025) 5201, with their Walker exponent 0.5, as retained for MADMACS
+    (B. Boudes, PhD thesis, Aix-Marseille Univ. 2026, Fig. 4.9). K_IC = 150
+    MPa m^0.5 is a design value: CFETR requirement above 130 MPa m^0.5
+    (Wang et al., Nucl. Sci. Tech. 37 (2026) 32), 163 to 181 MPa m^0.5
+    measured (Wu et al. 2025). Weld residual stress 465 MPa: ITER magnet
+    structural design criteria rule, weld residual stress equal to the
+    room-temperature yield of the weld, 463 to 465 MPa for the N50 tie-plate
+    weld (ITER DDD 11-3, 2013, Table 6-3). Measurements on welded CHSN01
+    jackets after winding give 407 MPa at the weld surface and 584 MPa at
+    the base-metal surface (B. Boudes, PhD thesis 2026, Section 4.3.1).
+    'Manual': the four manual inputs, with the N50H residual stress.
+
+    Parameters
+    ----------
+    Chosen_Steel   : str    '316L', 'N50H' or 'Manual'.
+    C_manual       : float  Paris coefficient at R_ref, 'Manual' only
+                            [m/cycle, ΔK in MPa m^0.5].
+    m_manual       : float  Paris exponent, 'Manual' only [-].
+    gamma_W_manual : float  Walker exponent, 'Manual' only [-].
+    K_IC_manual    : float  Fracture toughness, 'Manual' only [MPa m^0.5].
+
+    Returns
+    -------
+    C_ref     : float  Paris coefficient at R_ref [m/cycle, ΔK in MPa m^0.5].
+    m         : float  Paris exponent [-].
+    gamma_W   : float  Walker exponent [-].
+    K_IC      : float  Fracture toughness [MPa m^0.5].
+    sigma_res : float  Weld residual stress [Pa].
+    """
+    if Chosen_Steel == '316L':
+        return 6.5e-13, 3.5, 0.5, 150.0, 240e6
+    if Chosen_Steel == 'N50H':
+        return 8.79e-15, 4.19, 0.5, 150.0, 465e6
+    if Chosen_Steel == 'Manual':
+        return C_manual, m_manual, gamma_W_manual, K_IC_manual, 465e6
+    raise ValueError(f"Unknown steel '{Chosen_Steel}'. "
+                     "Valid options: '316L', 'N50H', 'Manual'.")
+
+
+def f_CS_fatigue_inputs(config):
+    """
+    Crack-growth inputs of the CS jacket from GlobalConfig, checked and in
+    the units of f_CS_crack_life.
+
+    Returns
+    -------
+    dict
+        C_ref [m/cycle, ΔK in MPa m^0.5], m, gamma_W, K_IC [MPa m^0.5],
+        sigma_res [Pa], A_surf and A_emb [m²], c_a, SF_flaw, SF_KIC,
+        SF_cycles.
+    """
+    C_ref, m, gamma_W, K_IC, sigma_res = Steel_crack_growth(
+        config.Chosen_Steel_CS, config.C_Paris_manual_CS,
+        config.m_Paris_manual_CS, config.gamma_W_manual_CS,
+        config.K_IC_manual_CS)
+    if config.sigma_res_CS is not None:
+        sigma_res = config.sigma_res_CS * 1e6
+    fat = dict(C_ref=C_ref, m=m, gamma_W=gamma_W, K_IC=K_IC,
+               sigma_res=sigma_res,
+               A_surf=config.A_flaw_surf_CS * 1e-6,
+               A_emb=config.A_flaw_emb_CS * 1e-6,
+               c_a=config.c_a_flaw_CS, SF_flaw=config.SF_flaw_CS,
+               SF_KIC=config.SF_KIC_CS, SF_cycles=config.SF_cycles_CS)
+    for key in ('C_ref', 'm', 'K_IC', 'A_surf', 'A_emb', 'SF_flaw', 'SF_KIC',
+                'SF_cycles'):
+        if not (np.isfinite(fat[key]) and fat[key] > 0):
+            raise ValueError(f"CS fatigue input {key} = {fat[key]!r} must be "
+                             "finite and strictly positive.")
+    if not 0.0 < gamma_W <= 1.0:
+        raise ValueError(f"CS Walker exponent gamma_W = {gamma_W!r} must lie "
+                         "in (0, 1].")
+    # Newman-Raju equations hold for a/c <= 2 (NASA TM-85793, 1984)
+    if not fat['c_a'] >= 0.5:
+        raise ValueError(f"c_a_flaw_CS = {fat['c_a']!r} must be >= 0.5 "
+                         "(Newman-Raju range a/c <= 2).")
+    if not np.isfinite(sigma_res):
+        raise ValueError(f"sigma_res_CS = {config.sigma_res_CS!r} must be finite.")
+    return fat
 
 #%% print
 
@@ -3825,7 +3936,9 @@ def f_TF_academic(a, b, R0, σ_TF, J_max_TF, B_max_TF, Choice_Buck_Wedg,
     # 7. Vertical separating force from Maxwell stress integral through midplane:
     #    T_sep = π B0² R0² / μ0 × ln(R2/R1),  corrected by clamping and inboard fraction.
     if (R2 > 0) and (R1 > 0) and (R2 / R1 > 0):
-        T = abs(((np.pi * B0**2 * R0**2) / μ0 * math.log(R2 / R1) - F_CClamp) * coef_inboard_tension)
+        # Inboard tension, net of the clamping force and clipped at zero
+        # tension (same convention as the Refined model).
+        T = max(0.0, (np.pi * B0**2 * R0**2) / μ0 * math.log(R2 / R1) - F_CClamp) * coef_inboard_tension
     else:
         # Invalid geometric conditions
         return np.nan, np.nan, np.nan, np.nan, np.nan, np.nan, np.nan
@@ -3836,27 +3949,23 @@ def f_TF_academic(a, b, R0, σ_TF, J_max_TF, B_max_TF, Choice_Buck_Wedg,
     # 9. Mechanical option choice: "bucking" or "wedging"
     if Choice_Buck_Wedg in ("Bucking", "Plug"):
         # Bucking, thin-shell closed form (paper, Appendix A.2): the nose
-        # reacts the inboard tension in series with the radial magnetic
-        # pressure P (Tresca: σ_z + σ_r ≤ σ_TF → σ_z ≤ σ_TF − P), with the
-        # equal inboard/outboard tension split (factor 1/2) and zero
-        # clamping hard-coded, as in the paper:
-        #   c_Nose = B0²R0² ln(R2/R1) / (4 μ0 R1 (σ_TF − P)).
-        # Note: coef_inboard_tension and F_CClamp therefore affect only
-        # the REPORTED σ_z below, not the sizing itself.
-        c_Nose = (B0**2 * R0**2) * math.log(R2 / R1) / (2 * μ0 * 2 * R1 * (σ_TF - P))
+        # reacts the inboard tension T in series with the radial magnetic
+        # pressure P (Tresca: σ_z + σ_r ≤ σ_TF → σ_z ≤ σ_TF − P):
+        #   c_Nose = T / (2π R1 (σ_TF − P)),
+        # which with the default equal split (1/2) and no clamping gives the
+        # paper form B0²R0² ln(R2/R1) / (4 μ0 R1 (σ_TF − P)).
+        c_Nose = T / (2 * np.pi * R1 * (σ_TF - P))
         σ_r = P  # Radial stress
-        σ_z = T / (2 * np.pi * R1 * c_Nose)  # Axial stress
+        σ_z = T / (2 * np.pi * R1 * c_Nose) if c_Nose > 0 else 0.0  # Axial stress (no nose when fully clamped)
         σ_theta = 0
 
     elif Choice_Buck_Wedg == "Wedging":
         # Wedging, thin-shell closed form (paper, Appendix A.1): Tresca
-        # superposition of the hoop demand ("1" term) and the tension
-        # demand ("ln/2" term), with the equal inboard/outboard split
-        # (factor 1/2) and zero clamping hard-coded, as in the paper:
-        #   c_Nose = B0²R0² / (2 μ0 R1 σ_TF) × (1 + ln(R2/R1)/2).
-        # Note: coef_inboard_tension and F_CClamp therefore affect only
-        # the REPORTED σ_z below, not the sizing itself.
-        c_Nose = (B0**2 * R0**2) / (2 * μ0 * R1 * σ_TF) * (1 + math.log(R2 / R1) / 2)
+        # superposition of the hoop demand and the tension demand,
+        #   c_Nose = B0²R0² / (2 μ0 R1 σ_TF) + T / (2π R1 σ_TF),
+        # which with the default equal split (1/2) and no clamping gives the
+        # paper form B0²R0² / (2 μ0 R1 σ_TF) × (1 + ln(R2/R1)/2).
+        c_Nose = (B0**2 * R0**2) / (2 * μ0 * R1 * σ_TF) + T / (2 * np.pi * R1 * σ_TF)
         σ_theta = P * R1 / c_Nose  # Circumferential stress
         σ_z = T / (2 * np.pi * R1 * c_Nose)  # Axial stress
         σ_r = 0
@@ -3879,7 +3988,8 @@ def f_TF_academic(a, b, R0, σ_TF, J_max_TF, B_max_TF, Choice_Buck_Wedg,
 #%% Refined model
 
 def Winding_Pack_refined(R_0, a, b, sigma_max, J_max, B_max, omega, n,
-                       grading=False, delta_port=0.0, F_CClamp=0.0):
+                       grading=False, delta_port=0.0, F_CClamp=0.0,
+                       coef_inboard_tension=0.5):
 
     """
     Computes the winding pack thickness and stress ratio under Tresca criterion.
@@ -3932,10 +4042,10 @@ def Winding_Pack_refined(R_0, a, b, sigma_max, J_max, B_max, omega, n,
             This is the parameter f_z,WP of Auclair et al. (2026), Table 1
             and Eq. 23: the fraction of the inboard-leg tension carried by
             the winding-pack steel, the complement (1 - f_z_WP) being
-            reacted by the nose. The equal inboard/outboard split of the
-            total vertical force (factor 1/2) is hard-coded in the 2 mu0
-            denominator of Eq. 23. Typical: 0.4-0.6; total inboard
-            thickness is weakly sensitive to it (paper, Appendix M).
+            reacted by the nose. The inboard share of the total vertical
+            force is coef_inboard_tension (1/2 in Eq. 23, the 2 mu0
+            denominator). Typical: 0.4-0.6; total inboard thickness is
+            weakly sensitive to it (paper, Appendix M).
         n: Geometric factor for gamma (steel area fraction) [dimensionless]
         grading: bool, optional
             If True, use radially graded α(R) model. Default: False.
@@ -3956,6 +4066,11 @@ def Winding_Pack_refined(R_0, a, b, sigma_max, J_max, B_max, omega, n,
             same convention as f_TF_academic. Implemented as a rescaling
             of the logarithmic tension term. Clipped so that the residual
             tension cannot become negative. Default: 0.0.
+        coef_inboard_tension: float, optional
+            Inboard share of the total vertical force N_coil x F_z [-],
+            shared with Nose_refined. Default 0.5, the equal
+            inboard/outboard split of a Princeton D coil (Auclair et al.
+            2026, Eq. 23).
 
     Returns:
         winding_pack_thickness: R_ext - R_sep [m]
@@ -4069,7 +4184,7 @@ def Winding_Pack_refined(R_0, a, b, sigma_max, J_max, B_max, omega, n,
             denom_z = R_ext**2 - R_sep**2
             if denom_z <= 0:
                 return np.inf
-            sigma_z = (omega / (1 - a_val)) * B_max**2 * R_ext**2 / (2 * μ0 * denom_z) * ln_term
+            sigma_z = (omega / (1 - a_val)) * coef_inboard_tension * B_max**2 * R_ext**2 / (μ0 * denom_z) * ln_term
             val = sigma_r + sigma_z - sigma_max
             return np.sign(val) * np.log1p(abs(val))
         except Exception:
@@ -4117,7 +4232,7 @@ def Winding_Pack_refined(R_0, a, b, sigma_max, J_max, B_max, omega, n,
                 # so that the reported solution is exactly consistent with the
                 # Tresca check that selected it.
                 sigma_r = sigma_r_smeared_bore(R_sep_solution) / g_val
-                sigma_z = (omega / (1 - a_val)) * B_max**2 * R_ext**2 / (2 * μ0 * (R_ext**2 - R_sep_solution**2)) * ln_term
+                sigma_z = (omega / (1 - a_val)) * coef_inboard_tension * B_max**2 * R_ext**2 / (μ0 * (R_ext**2 - R_sep_solution**2)) * ln_term
                 sigma_theta = 0
                 winding_pack_thickness = R_ext - R_sep_solution
                 Steel_fraction = (1 - a_val)
@@ -4145,7 +4260,8 @@ def Winding_Pack_refined(R_0, a, b, sigma_max, J_max, B_max, omega, n,
     # result, the gain is preserved; otherwise, the ungraded result is
     # returned unchanged.
     result_graded = _solve_graded_wp(R_ext, B_max, J_max, sigma_max,
-                                     omega, n, ln_term)
+                                     omega, n, ln_term,
+                                     coef_inboard_tension=coef_inboard_tension)
 
     c_ungraded = result_ungraded[0]
     c_graded   = result_graded[0]
@@ -4208,10 +4324,9 @@ def Nose_refined(R_ext_Nose, sigma_max, omega, B_max, R_0, a, b,
     b : float
         Radial build from plasma edge to TF inner face [m].
     coef_inboard_tension : float
-        Inboard share of the total vertical force N_coil x F_z [-].
-        Must be kept at 0.5 to remain consistent with the equal
-        inboard/outboard split hard-coded in the WP sigma_z (Eq. 23,
-        2 mu0 denominator); exposed for sensitivity studies only.
+        Inboard share of the total vertical force N_coil x F_z [-], the
+        same share as in Winding_Pack_refined. 1/2 for a Princeton D coil
+        (Auclair et al. 2026, Eq. 23).
     F_CClamp : float, optional
         External clamping (pre-compression) force [N], subtracted from the
         TOTAL vertical separating force before the WP/nose partition
@@ -4355,7 +4470,7 @@ def f_TF_refined(a, b, R0, σ_TF, J_max_TF, B_max_TF, Choice_Buck_Wedg, omega, n
         # winding pack, with B_max on its face, starts at R0 - a - b - c_BP.
         b_WP = b + c_BP
 
-        c_WP, σ_r, σ_z, σ_theta, Steel_fraction  = Winding_Pack_refined( R0, a, b_WP, σ_TF, J_max_TF, B_max_TF, omega, n, grading=TF_grading, delta_port=delta_port, F_CClamp=F_CClamp)
+        c_WP, σ_r, σ_z, σ_theta, Steel_fraction  = Winding_Pack_refined( R0, a, b_WP, σ_TF, J_max_TF, B_max_TF, omega, n, grading=TF_grading, delta_port=delta_port, F_CClamp=F_CClamp, coef_inboard_tension=coef_inboard_tension)
         
         # Vérification que c_WP est valide
         if c_WP is None or np.isnan(c_WP) or c_WP < 0:
@@ -4425,7 +4540,7 @@ def f_TF_refined(a, b, R0, σ_TF, J_max_TF, B_max_TF, Choice_Buck_Wedg, omega, n
         # R0 - a - b - c_BP.
         b_WP = b + c_BP
 
-        c_WP, σ_r, σ_z, σ_theta, Steel_fraction = Winding_Pack_refined(R0, a, b_WP, σ_TF, J_max_TF, B_max_TF, omega, n, grading=TF_grading, delta_port=delta_port, F_CClamp=F_CClamp)
+        c_WP, σ_r, σ_z, σ_theta, Steel_fraction = Winding_Pack_refined(R0, a, b_WP, σ_TF, J_max_TF, B_max_TF, omega, n, grading=TF_grading, delta_port=delta_port, F_CClamp=F_CClamp, coef_inboard_tension=coef_inboard_tension)
         
         c_Nose = 0
         
@@ -4992,43 +5107,499 @@ def _CS_geometry_init(ΨPI, ΨRampUp, Ψplateau, ΨPF, a, b, c, R0, κ,
 
     return RCS_ext, ΨCS, H_CS
 
-def _cs_allowable(sigma_allow, fatigue_CS, Operation_mode, Choice_Buck_Wedg,
-                  sigma_theta_peak):
-    """
-    Steel allowable of the CS Tresca check, the same for the three CS models.
+#%% CS fatigue: crack growth in the conductor jacket
+# =============================================================================
+# Linear elastic fracture mechanics after the ITER magnet structural design
+# criteria (Jong et al., IEEE SOFE 2007; ITER DDD 11-3, 2013), as applied to
+# the EU-DEMO CS by Sarasola et al., IEEE TAS 30 (2020) 4200705:
+#   - two initial flaws in the jacket wall, a semi-elliptical surface crack
+#     and an elliptical embedded crack centred in the wall, areas multiplied
+#     by SF_flaw, aspect ratio c/a.
+#   - stress-intensity factors of Newman & Raju, NASA TM-85793 (1984), for a
+#     plate with the thickness of the wall and the width of the conductor
+#     cell, crack plane normal to the hoop stress (Sarasola et al. 2020).
+#   - Paris law (Paris & Erdogan, J. Basic Eng. 85, 1963) with the Walker
+#     R-ratio correction (Walker, ASTM STP 462, 1970), written at the load
+#     ratio R_ref of the measured constants.
+#   - two-point growth: the depth a and the half-length c grow independently,
+#     from ΔK at the depth tip and at the surface or end tip (ITER DDD 11-3,
+#     p. 6-85).
+#   - failure at the first of: wall breach, c reaching the plate half-width,
+#     K_max = K_IC / SF_KIC at either tip (ITER DDD 11-3, p. 6-86).
+# A closed crack does not grow (Elber, ASTM STP 486, 1971): only the tensile
+# part of the local cycle counts. Both tips scale with the same stress, so
+# the crack path does not depend on the stress level. The growth is therefore
+# integrated once per geometry in reduced cycles n = N C_eff Δσ^m, with
+# x = ln(a) as variable and a fixed number of RK4 steps: the life is smooth
+# in every input and has no cycle cap.
+# =============================================================================
 
-    In pulsed operation, a CS whose hoop stress is tensile at peak current
-    breathes in tension at each pulse: always in wedging, and in light
-    bucking, where the CS load exceeds the TF back-pressure. Its allowable
-    is divided by the fatigue knockdown fatigue_CS. A CS that stays in hoop
-    compression (strong bucking) or rests on a plug does not propagate
-    cracks (crack closure, Elber 1971): no knockdown. The allowable switches
-    where the hoop stress at peak current changes sign, so the CS thickness
-    jumps at the light / strong bucking boundary.
+CS_CRACK_R_REF = 0.1     # Load ratio of the measured Paris constants [-]
+                         # (Wu et al. 2025; Sarasola et al. 2020, Table I)
+_CS_CRACK_STEPS = 32     # RK4 steps in ln(a), initial flaw to breach. Life
+                         # converged to 1e-6 (ITER DDD-like and EU-DEMO cases)
+_CS_NAN = (np.nan,) * 9  # Output of a failed CS solve (f_CS_ACAD, f_CS_refined,
+                         # f_CS_CIRCE)
+_CS_FATIGUE_SOLVES = 12  # CS solves allowed to set the fatigue cap
+_CS_FATIGUE_LIFE_TOL = 1.01   # Accepted life over the requirement [-]
+
+
+def f_CS_stress_cycles(Operation_mode, T_life, Av, Util_factor, Dwell_factor,
+                       t_plateau, N_pulse=None):
+    """
+    Stress cycles of the CS over the plant life.
+
+    The number of pulses is the burn time of the plant life divided by the
+    flat-top duration, with the conventions of f_lifetime_to_years and
+    f_availability_schedule (8760 h per year):
+        N_pulse = T_life x 8760 x 3600 x Av x Util_factor x Dwell_factor
+                  / t_plateau.
+    Each pulse gives two stress cycles: the current swings from 0 to +I_max,
+    through 0 to -I_max, and back to 0 (ITER DDD 11-3, p. 6-82; Sarasola et
+    al. 2020).
 
     Parameters
     ----------
-    sigma_allow      : float  Static allowable [Pa].
-    fatigue_CS       : float  Fatigue knockdown factor [-].
-    Operation_mode   : str    'Pulsed' or 'Steady-State'.
-    Choice_Buck_Wedg : str    'Wedging', 'Bucking' or 'Plug'.
-    sigma_theta_peak : float  Hoop stress at peak CS current, TF back-pressure
-                              included [Pa]. Only its sign is used.
+    Operation_mode : str    'Pulsed' or 'Steady-State'.
+    T_life         : float  Plant operational life [yr].
+    Av             : float  Plant availability [-].
+    Util_factor    : float  Utilisation factor [-].
+    Dwell_factor   : float  Burn fraction of the pulse cycle [-].
+    t_plateau      : float  Flat-top duration [s].
+    N_pulse        : float  Design pulses, None to derive them as above [-].
 
     Returns
     -------
-    float : allowable of the full Tresca stress [Pa].
+    N_cycle : float  Stress cycles [-]. 0 in steady state, no check.
     """
-    breathing = (Choice_Buck_Wedg == 'Wedging'
-                 or (Choice_Buck_Wedg == 'Bucking' and sigma_theta_peak > 0.0))
-    if Operation_mode == 'Pulsed' and breathing:
-        return sigma_allow / fatigue_CS
-    return sigma_allow
+    if Operation_mode != 'Pulsed':
+        return 0.0
+    if N_pulse is None:
+        if not t_plateau > 0.0:
+            return np.inf   # vanishing flat-top: unbounded pulse count
+        N_pulse = (T_life * 8760.0 * 3600.0 * Av * Util_factor * Dwell_factor
+                   / t_plateau)
+    elif not N_pulse >= 0.0:
+        raise ValueError(f"N_pulse_CS = {N_pulse!r} must be >= 0.")
+    return 2.0 * N_pulse
+
+
+def f_CS_jacket(I_cond, J_wost, Steel_fraction, n_shape):
+    """
+    Jacket wall and plate half-width of the CS conductor, from the cell
+    model behind gamma_func.
+
+    A round non-steel core of radius r = (A_wost / π)^(1/2), with
+    A_wost = I_cond / J_wost, sits in a rectangular steel cell of
+    (2r + 2δ) x (2r + 2nδ), n = n_shape. The non-steel fraction of that cell,
+    alpha = 1 - Steel_fraction, gives gamma = gamma_func(alpha, n) =
+    δ / (r + δ): the wall facing R is δ = gamma r / (1 - gamma), the wall
+    facing z is n δ. The thinner wall carries the crack, in a plate whose
+    half-width is half the cell side along that wall. The turn insulation
+    sits inside the cell, which slightly underestimates the wall
+    (conservative for breach).
+
+    Parameters
+    ----------
+    I_cond         : float  Conductor current [A].
+    J_wost         : float  Current density on the non-steel section [A/m²].
+    Steel_fraction : float  Steel fraction of the winding [-].
+    n_shape        : float  Conductor shape factor n_shape_CS [-].
+
+    Returns
+    -------
+    t_jacket : float  Wall thickness [m]. 0 when the core does not fit in
+                      the cell (alpha >= π/4), NaN for undefined inputs.
+    b_plate  : float  Plate half-width [m].
+    """
+    alpha = 1.0 - Steel_fraction
+    if not (I_cond > 0.0 and J_wost > 0.0 and 0.0 < alpha < 1.0
+            and n_shape >= 0.0):
+        return np.nan, np.nan
+    r = math.sqrt(I_cond / J_wost / math.pi)
+    if alpha >= 0.25 * math.pi:
+        return 0.0, r        # gamma_func undefined: the core touches the cell
+    gamma = gamma_func(alpha, n_shape)
+    delta = gamma * r / (1.0 - gamma)
+    return min(1.0, n_shape) * delta, r + max(1.0, n_shape) * delta
+
+
+def _cs_unit_sif(a, c, t, b, embedded):
+    """
+    Stress-intensity factors per unit remote tension at the two tips of a
+    crack in a finite plate, Newman & Raju, NASA TM-85793 (1984), tension
+    only.
+
+    Parameters
+    ----------
+    a, c     : float  Semi-axes [m]: a through the thickness, c along the width.
+    t        : float  Plate thickness for the surface crack, half-thickness
+                      for the embedded crack centred in the plate (NR84) [m].
+    b        : float  Plate half-width [m].
+    embedded : bool   Embedded elliptical crack (True) or semi-elliptical
+                      surface crack (False).
+
+    Returns
+    -------
+    k_a, k_c : float  K / sigma at the depth tip (phi = π/2) and at the
+                      surface or end tip (phi = 0) [m^0.5].
+    """
+    at2 = (a / t)**2
+    at4 = at2 * at2
+    if a <= c:
+        r = a / c
+        Q = 1.0 + 1.464 * r**1.65
+        if embedded:
+            r15 = r**1.5
+            M = 1.0 + 0.05 / (0.11 + r15) * at2 + 0.29 / (0.23 + r15) * at4
+            g_c = 1.0 - at4 * math.sqrt(2.6 - 2.0 * a / t) / (1.0 + 4.0 * r)
+        else:
+            M = (1.13 - 0.09 * r + (-0.54 + 0.89 / (0.2 + r)) * at2
+                 + (0.5 - 1.0 / (0.65 + r) + 14.0 * (1.0 - r)**24) * at4)
+            g_c = 1.1 + 0.35 * at2
+        f_a, f_c = 1.0, math.sqrt(r)
+    else:
+        s = c / a
+        Q = 1.0 + 1.464 * s**1.65
+        if embedded:
+            r15 = (a / c)**1.5
+            M = (math.sqrt(s) + 0.05 / (0.11 + r15) * at2
+                 + 0.29 / (0.23 + r15) * at4)
+            g_c = 1.0 - at4 * math.sqrt(2.6 - 2.0 * a / t) / (1.0 + 4.0 * a / c)
+        else:
+            M = (math.sqrt(s) * (1.0 + 0.04 * s) + 0.2 * s**4 * at2
+                 - 0.11 * s**4 * at4)
+            g_c = 1.1 + 0.35 * s * at2
+        f_a, f_c = math.sqrt(s), 1.0
+    # Finite-width correction, singular only at c = b with a = t: capped
+    cos_w = math.cos(0.5 * math.pi * c / b * math.sqrt(a / t))
+    base = math.sqrt(math.pi * a / Q) * M / math.sqrt(max(cos_w, 1e-12))
+    return base * f_a, base * g_c * f_c
+
+
+def _cs_rk4(x, c, n, h, t, b, m, embedded):
+    """
+    One RK4 step of the reduced two-point growth in x = ln(a):
+    dc/dx = a (k_c / k_a)^m and dn/dx = a / k_a^m, n the reduced cycles.
+    Returns (c, n) at x + h.
+    """
+    def rates(x, c):
+        a = math.exp(x)
+        k_a, k_c = _cs_unit_sif(a, c, t, b, embedded)
+        return a * (k_c / k_a)**m, a / k_a**m
+    c1, n1 = rates(x, c)
+    c2, n2 = rates(x + 0.5 * h, c + 0.5 * h * c1)
+    c3, n3 = rates(x + 0.5 * h, c + 0.5 * h * c2)
+    c4, n4 = rates(x + h, c + h * c3)
+    return (c + h / 6.0 * (c1 + 2.0 * c2 + 2.0 * c3 + c4),
+            n + h / 6.0 * (n1 + 2.0 * n2 + 2.0 * n3 + n4))
+
+
+@lru_cache(maxsize=128)
+def _cs_crack_path(a0, c0, t, b, m, embedded):
+    """
+    Reduced crack path from the initial flaw to its geometric end, a = t
+    (breach) or c = b (half-width), whichever comes first. It does not
+    depend on the stress level.
+
+    Returns
+    -------
+    tuple of nodes (x, c, n, k_max): x = ln(a), c [m], n the reduced cycles
+    integral of da / k_a^m, k_max = max(k_a, k_c) [m^0.5]. A flaw already at
+    a limit gives a single node with n = 0.
+    """
+    if not (a0 < t and c0 < b):
+        return ((math.log(a0), c0, 0.0, np.inf),)
+    x0 = math.log(a0)
+    h = (math.log(t) - x0) / _CS_CRACK_STEPS
+    x, c, n = x0, c0, 0.0
+    nodes = [(x, c, n, max(_cs_unit_sif(a0, c0, t, b, embedded)))]
+    for i in range(_CS_CRACK_STEPS):
+        c_new, n_new = _cs_rk4(x, c, n, h, t, b, m, embedded)
+        if c_new >= b:
+            # c reaches the half-width inside the step: partial RK4 step
+            s = brentq(lambda s: _cs_rk4(x, c, n, s, t, b, m, embedded)[0] - b,
+                       0.0, h, xtol=1e-12)
+            c_s, n_s = _cs_rk4(x, c, n, s, t, b, m, embedded)
+            nodes.append((x + s, c_s, n_s,
+                          max(_cs_unit_sif(math.exp(x + s), c_s, t, b, embedded))))
+            return tuple(nodes)
+        x, c, n = x0 + (i + 1) * h, c_new, n_new
+        nodes.append((x, c, n, max(_cs_unit_sif(math.exp(x), c, t, b, embedded))))
+    return tuple(nodes)
+
+
+def _cs_reduced_life(path, kappa, t, b, m, embedded):
+    """
+    Reduced cycles to failure along a crack path: to its geometric end, or
+    to the first point where k_max reaches kappa = (K_IC / SF_KIC) / sigma_hi.
+    The crossing is solved inside its RK4 step, so the result is smooth in
+    kappa.
+    """
+    if path[0][3] >= kappa:
+        return 0.0
+    for j in range(1, len(path)):
+        if path[j][3] >= kappa:
+            x, c, n = path[j - 1][:3]
+
+            def excess(s):
+                c_s = _cs_rk4(x, c, n, s, t, b, m, embedded)[0]
+                return max(_cs_unit_sif(math.exp(x + s), c_s, t, b,
+                                        embedded)) - kappa
+            h = path[j][0] - x
+            if excess(h) <= 0.0:
+                return path[j][2]   # crossing at the node itself (rounding)
+            s = brentq(excess, 0.0, h, xtol=1e-12)
+            return _cs_rk4(x, c, n, s, t, b, m, embedded)[1]
+    return path[-1][2]
+
+
+def _cs_flaws(t_jacket, fat):
+    """
+    Initial flaws: (a0, c0, NR84 thickness, embedded) for the surface crack
+    (half-ellipse of area SF_flaw A_surf) and the embedded crack centred in
+    the wall (ellipse of area SF_flaw A_emb, NR84 half-thickness).
+    """
+    c_a = fat['c_a']
+    a_s = math.sqrt(2.0 * fat['SF_flaw'] * fat['A_surf'] / (math.pi * c_a))
+    a_e = math.sqrt(fat['SF_flaw'] * fat['A_emb'] / (math.pi * c_a))
+    return ((a_s, c_a * a_s, t_jacket, False),
+            (a_e, c_a * a_e, 0.5 * t_jacket, True))
+
+
+def _cs_walker_prefactor(fat):
+    """C_ref (1 - R_ref)^(m (1 - gamma_W)): Paris coefficient at R = 0 [m/cycle]."""
+    return fat['C_ref'] * (1.0 - CS_CRACK_R_REF)**(fat['m'] * (1.0 - fat['gamma_W']))
+
+
+def f_CS_crack_life(sigma_theta_min, sigma_theta_max, t_jacket, b_plate, fat):
+    """
+    Crack-growth life of the CS jacket, before the safety factor on cycles.
+
+    The local stress at the crack is the weld residual stress plus the steel
+    hoop stress at the CS bore. Only the tensile part of the cycle counts
+    (crack closure, Elber 1971):
+        sigma_hi = sigma_res + sigma_theta_max,
+        sigma_lo = max(sigma_res + sigma_theta_min, 0).
+    ΔK follows from Δσ = sigma_hi - sigma_lo, K_max from sigma_hi, and the
+    Walker correction from R = sigma_lo / sigma_hi:
+        da/dN = C_ref [(1 - R_ref) / (1 - R)]^(m (1 - gamma_W)) ΔK^m.
+
+    Parameters
+    ----------
+    sigma_theta_min : float  Steel hoop stress at the bore at I = 0, residual
+                             stress excluded [Pa].
+    sigma_theta_max : float  Same at I = ±I_max [Pa].
+    t_jacket        : float  Jacket wall thickness [m] (f_CS_jacket).
+    b_plate         : float  Plate half-width [m] (f_CS_jacket).
+    fat             : dict   Crack-growth inputs (f_CS_fatigue_inputs).
+
+    Returns
+    -------
+    N_life : float  Stress cycles to failure, minimum over the surface and
+                    embedded flaws [-]. inf when the crack stays closed or
+                    the stress does not cycle, NaN for undefined inputs.
+    """
+    s_res = fat['sigma_res'] * 1e-6
+    s_hi = s_res + sigma_theta_max * 1e-6
+    s_lo = s_res + sigma_theta_min * 1e-6
+    if not (np.isfinite(s_hi) and np.isfinite(s_lo)):
+        return np.nan
+    if s_hi <= 0.0:
+        return np.inf            # crack closed over the whole cycle
+    s_lo = max(s_lo, 0.0)        # compressive part does not propagate
+    if s_hi <= s_lo:
+        return np.inf            # no stress cycle
+    if not (np.isfinite(t_jacket) and np.isfinite(b_plate)):
+        return np.nan
+    m, gamma_W = fat['m'], fat['gamma_W']
+    rate = (_cs_walker_prefactor(fat) * s_hi**(m * (1.0 - gamma_W))
+            * (s_hi - s_lo)**(m * gamma_W))         # C_eff Δσ^m [m/cycle]
+    kappa = fat['K_IC'] / fat['SF_KIC'] / s_hi
+    N_life = np.inf
+    for a0, c0, t, embedded in _cs_flaws(t_jacket, fat):
+        path = _cs_crack_path(a0, c0, t, b_plate, m, embedded)
+        N_life = min(N_life,
+                     _cs_reduced_life(path, kappa, t, b_plate, m, embedded) / rate)
+    return N_life
+
+
+def f_CS_fatigue_allowable(N_target, sigma_theta_min, t_jacket, b_plate, fat):
+    """
+    Allowable peak hoop stress: the sigma_theta_max for which
+    f_CS_crack_life equals N_target, at fixed sigma_theta_min and geometry.
+
+    The life decreases strictly with sigma_theta_max. While the crack ends on
+    a geometric limit, the reduced cycles n_end are fixed and
+        N = n_end / (C_0 sigma_hi^(m (1 - gamma_W)) Δσ^(m gamma_W)),
+    with C_0 = C_ref (1 - R_ref)^(m (1 - gamma_W)), solved by Newton in
+    ln(Δσ) (a quadratic in Δσ for gamma_W = 0.5). Where K_IC ends the growth
+    first, a bracketed root search on ln N follows. The allowable is the
+    lower of the surface and embedded flaws.
+
+    Parameters
+    ----------
+    N_target        : float  Required stress cycles, SF_cycles included [-].
+    sigma_theta_min : float  Steel hoop stress at the bore at I = 0 [Pa].
+    t_jacket, b_plate, fat : as in f_CS_crack_life.
+
+    Returns
+    -------
+    sigma_fat : float  Allowable steel hoop stress at I = ±I_max, residual
+                       stress excluded [Pa]. inf without requirement. When no
+                       stress cycle meets N_target (flaw at a limit, or K_IC
+                       reached at the initial flaw under sigma_lo), the value
+                       that cancels the cycle, sigma_lo - sigma_res.
+    """
+    if not N_target > 0.0:
+        return np.inf
+    s_res = fat['sigma_res'] * 1e-6
+    s_lo = max(s_res + sigma_theta_min * 1e-6, 0.0)
+    if not (np.isfinite(s_lo) and np.isfinite(t_jacket) and np.isfinite(b_plate)):
+        return np.nan
+    m, gamma_W = fat['m'], fat['gamma_W']
+    K_lim = fat['K_IC'] / fat['SF_KIC']
+    C_0 = _cs_walker_prefactor(fat)
+
+    def ln_life(s_hi, path, t, embedded):
+        n_end = _cs_reduced_life(path, K_lim / s_hi, t, b_plate, m, embedded)
+        return (math.log(n_end) - math.log(C_0) - m * (1.0 - gamma_W) * math.log(s_hi)
+                - m * gamma_W * math.log(s_hi - s_lo))
+
+    s_hi_allow = np.inf
+    for a0, c0, t, embedded in _cs_flaws(t_jacket, fat):
+        path = _cs_crack_path(a0, c0, t, b_plate, m, embedded)
+        n_geo, k_0 = path[-1][2], path[0][3]
+        if not np.isfinite(N_target) or n_geo <= 0.0 or k_0 * s_lo >= K_lim:
+            s_hi_allow = min(s_hi_allow, s_lo)      # no admissible cycle
+            continue
+        # Geometric end: (1 - gamma_W) ln(s_lo + e^u) + gamma_W u = L, with
+        # u = ln Δσ. Increasing and convex in u: Newton from u = L converges
+        # monotonically.
+        L = math.log(n_geo / (N_target * C_0)) / m
+        u = L
+        for _ in range(60):
+            e_u = math.exp(u)
+            F = (1.0 - gamma_W) * math.log(s_lo + e_u) + gamma_W * u - L
+            du = F / ((1.0 - gamma_W) * e_u / (s_lo + e_u) + gamma_W)
+            u -= du
+            if abs(du) < 1e-12:
+                break
+        s_geo = s_lo + math.exp(u)
+        k_top = max(node[3] for node in path)
+        if s_geo * k_top < K_lim:
+            s_hi_allow = min(s_hi_allow, s_geo)
+            continue
+        # K_IC ends the growth before the geometric limit at s_geo
+        ln_target = math.log(N_target)
+        lo = max(K_lim / k_top, s_lo * (1.0 + 1e-12) + 1e-12)
+        while ln_life(lo, path, t, embedded) <= ln_target:
+            lo = s_lo + 0.5 * (lo - s_lo)           # K_lim / k_top <= s_lo
+        hi = min(s_geo, K_lim / k_0 * (1.0 - 1e-12))
+        if ln_life(hi, path, t, embedded) >= ln_target:
+            s_hi_allow = min(s_hi_allow, hi)        # K_IC reached at the very end
+            continue
+        s_hi_allow = min(s_hi_allow, brentq(
+            lambda s: ln_life(s, path, t, embedded) - ln_target, lo, hi,
+            xtol=1e-9))
+    return (s_hi_allow - s_res) * 1e6
+
+
+def f_CS_fatigue_sizing(f_CS, cs_args, N_required, fat, I_cond, n_shape):
+    """
+    CS solution with the crack-growth check: static sizing, then a cap on
+    the peak hoop stress when the life of the static design falls short.
+
+    The static solution meets Tresca <= σ_lim / SF_CS. If its life is below
+    N_required, the cap starts at f_CS_fatigue_allowable evaluated at the
+    static jacket wall and σ_theta_min. More steel thickens the wall and, in
+    bucking, makes σ_theta_min less compressive, so this first cap is
+    conservative. With a thin static wall it can be far too low, even below
+    any reachable peak hoop stress. The cap is then corrected by a bracketed
+    secant (Illinois) on ln N_life - ln N_required, each step a CS solve
+    under the cap and a life at the wall of that solution. The CS kept is
+    the thinnest found whose own life meets N_required, within 1 %.
+
+    Parameters
+    ----------
+    f_CS       : callable  f_CS_ACAD, f_CS_refined or f_CS_CIRCE.
+    cs_args    : tuple     Positional arguments of f_CS.
+    N_required : float     Required stress cycles, SF_cycles included [-].
+                           0: no check.
+    fat        : dict      Crack-growth inputs (f_CS_fatigue_inputs).
+    I_cond     : float     CS conductor current [A].
+    n_shape    : float     Conductor shape factor n_shape_CS [-].
+
+    Returns
+    -------
+    cs_out    : tuple  The nine outputs of f_CS for the CS kept, NaN when no
+                       CS meets the life.
+    t_jacket  : float  Jacket wall of that CS [m].
+    N_life    : float  Its crack-growth life, before SF_cycles [-]. NaN
+                       without check or without CS.
+    sigma_fat : float  Cap on σ_theta_max [Pa]. inf when fatigue does not
+                       size the CS, NaN when no CS meets the life.
+    """
+    def solve(cap):
+        out = f_CS(*cs_args) if cap == np.inf else f_CS(*cs_args, sigma_fat=cap)
+        t, b = f_CS_jacket(I_cond, out[6], out[4], n_shape)
+        if not np.isfinite(out[0]):
+            return out, t, b, np.nan
+        return out, t, b, f_CS_crack_life(out[7], out[8], t, b, fat)
+
+    out, t, b, N = solve(np.inf)
+    if not (N_required > 0.0 and np.isfinite(out[0])):
+        return out, t, np.nan, np.inf
+    if not N < N_required:      # life met (inf included) or undefined (NaN)
+        return out, t, N, np.inf
+
+    def F(N):                   # ln N_life - ln N_required
+        return math.log(N / N_required) if N > 0.0 else -np.inf
+
+    hi, F_hi = out[8], F(N)     # cap of the static design: life too short
+    lo, F_lo, kept = None, None, None    # cap meeting the life, its CS
+    cap_nan = None              # largest cap without CS solution
+    cap = min(f_CS_fatigue_allowable(N_required, out[7], t, b, fat), hi)
+    side = 0                    # Illinois: end kept twice in a row
+    for _ in range(_CS_FATIGUE_SOLVES):
+        o, t, b, N = solve(cap)
+        if not np.isfinite(o[0]):
+            cap_nan = cap
+        elif N >= N_required:
+            lo, F_lo, kept = cap, F(N), (o, t, N)
+            if side == 1 and np.isfinite(F_hi):
+                F_hi *= 0.5
+            side = 1
+        else:
+            hi, F_hi = cap, F(N)
+            if side == -1 and F_lo is not None and np.isfinite(F_lo):
+                F_lo *= 0.5
+            side = -1
+        if lo is not None and (F(kept[2]) <= math.log(_CS_FATIGUE_LIFE_TOL)
+                               or hi - lo < 1e4):
+            break
+        # Next cap
+        if lo is None and cap_nan is None:
+            # Finite CS, life still short: allowable at its own geometry
+            cap = min(f_CS_fatigue_allowable(N_required, o[7], t, b, fat),
+                      cap - max(1e6, 0.02 * abs(cap)))
+        elif lo is None:
+            if hi - cap_nan < 5e5:
+                break           # no reachable cap meets the life (0.5 MPa)
+            cap = 0.5 * (cap_nan + hi)
+        elif np.isfinite(F_lo) and np.isfinite(F_hi):
+            cap = (lo * F_hi - hi * F_lo) / (F_hi - F_lo)
+            cap = min(max(cap, lo + 1e-3 * (hi - lo)), hi - 1e-3 * (hi - lo))
+        else:
+            cap = 0.5 * (lo + hi)
+    if kept is None:
+        return _CS_NAN, np.nan, np.nan, np.nan
+    return kept[0], kept[1], kept[2], lo
 
 
 def f_CS_ACAD(ΨPI, ΨRampUp, Ψplateau, ΨPF, a, b, c, R0, B_max_TF, B_max_CS, σ_CS,
               Supra_choice_CS, Jc_manual, T_Helium, Choice_Buck_Wedg, κ, N_sub_CS, tau_h,
-              config: GlobalConfig):
+              config: GlobalConfig, *, sigma_fat=np.inf):
     """
     Calculate the Central Solenoid (CS) thickness using the thin-solenoid 
     approximation and a 2-layer model (superconductor + steel structure).
@@ -5074,13 +5645,21 @@ def f_CS_ACAD(ΨPI, ΨRampUp, Ψplateau, ΨPF, a, b, c, R0, B_max_TF, B_max_CS, 
         Mechanical support configuration: 'Bucking', 'Wedging', or 'Plug'
     κ : float
         Plasma elongation
+    sigma_fat : float, keyword-only
+        Fatigue allowable on the peak hoop stress σ_theta_max of the steel
+        layer (Pa), from f_CS_fatigue_allowable. inf (default): static
+        sizing only.
     
     Returns
     -------
     tuple of float
-        (d, σ_z, σ_theta, σ_r, Steel_fraction, B_CS, J_max_CS)
+        (d, σ_z, σ_theta, σ_r, Steel_fraction, B_CS, J_max_CS,
+         σ_theta_min, σ_theta_max)
+        σ_theta_min and σ_theta_max are the signed hoop stresses of the
+        steel layer at I = 0 and at I = ±I_max, inputs of the crack-growth
+        check (f_CS_crack_life).
         
-        Returns (nan, nan, nan, nan, nan, nan, nan) if no physically valid solution exists.
+        Returns nine NaN (_CS_NAN) if no physically valid solution exists.
 
     References
     ----------
@@ -5094,7 +5673,7 @@ def f_CS_ACAD(ΨPI, ΨRampUp, Ψplateau, ΨPF, a, b, c, R0, B_max_TF, B_max_CS, 
     config : GlobalConfig
         Global design configuration. Used to access: Gap, I_cond, V_max,
         f_He_pipe, f_void, f_In_cable, T_hotspot, RRR, Marge_T_He, Marge_T_Nb3Sn,
-        Marge_T_NbTi, Marge_T_REBCO, Eps, Tet, n_shape_CS, fatigue_CS, SF_CS, f_swing_usable.
+        Marge_T_NbTi, Marge_T_REBCO, Eps, Tet, n_shape_CS, SF_CS, f_swing_usable.
     """
     
     # ------------------------------------------------------------------
@@ -5107,15 +5686,11 @@ def f_CS_ACAD(ΨPI, ΨRampUp, Ψplateau, ΨPF, a, b, c, R0, B_max_TF, B_max_CS, 
     Marge_T_He, Marge_T_Nb3Sn = _c['Marge_T_He'], _c['Marge_T_Nb3Sn']
     Marge_T_NbTi, Marge_T_REBCO = _c['Marge_T_NbTi'], _c['Marge_T_REBCO']
     Eps, Tet, n_shape_CS       = _c['Eps'], _c['Tet'], _c['n_shape_CS']
-    fatigue_CS     = _c['fatigue_CS']
-    Operation_mode = _c['Operation_mode']
     SF_CS          = _c['SF_CS']
     # Apply safety factor on the steel mechanical allowable. The downstream
     # stress residual compares the smeared Tresca equivalent against this
     # reduced allowable, so the solver sizes the CS jacket to saturate
-    # σ_CS / SF_CS. In pulsed wedging and light bucking the fatigue
-    # knockdown (fatigue_CS) is applied on top (see _cs_allowable), giving
-    # an effective allowable σ_CS / (SF_CS × fatigue_CS).
+    # σ_CS / SF_CS. Fatigue adds a cap sigma_fat on the peak hoop stress.
     σ_CS = σ_CS / SF_CS
     debug = False
     Tol_CS = 1e-3
@@ -5125,7 +5700,7 @@ def f_CS_ACAD(ΨPI, ΨRampUp, Ψplateau, ΨPF, a, b, c, R0, B_max_TF, B_max_CS, 
         ΨPI, ΨRampUp, Ψplateau, ΨPF, a, b, c, R0, κ, Choice_Buck_Wedg, Gap,
         config=config)
     if RCS_ext is None:
-        return np.nan, np.nan, np.nan, np.nan, np.nan, np.nan, np.nan
+        return _CS_NAN
 
     # Total flux for CS
     
@@ -5184,7 +5759,7 @@ def f_CS_ACAD(ΨPI, ΨRampUp, Ψplateau, ΨPF, a, b, c, R0, B_max_TF, B_max_CS, 
         if J_max_CS < Tol_CS:
             if debug:
                 print(f"[STEP 1] iter {i_iter}: Non-positive J_max_CS: {J_max_CS:.2e} A/m²")
-            return np.nan, np.nan, np.nan, np.nan, np.nan, np.nan, np.nan
+            return _CS_NAN
         
         # Thick solenoid flux inversion → new R_int
         # ΨCS = (2/3) π μ₀ J (R_e³ − R_i³)  [full bipolar swing, hardware capacity]
@@ -5193,7 +5768,7 @@ def f_CS_ACAD(ΨPI, ΨRampUp, Ψplateau, ΨPF, a, b, c, R0, B_max_TF, B_max_CS, 
         if RCS_sep_cubed <= 0:
             if debug:
                 print(f"[STEP 1] iter {i_iter}: Invalid RCS_sep³: {RCS_sep_cubed:.2e}")
-            return np.nan, np.nan, np.nan, np.nan, np.nan, np.nan, np.nan
+            return _CS_NAN
         
         RCS_int_new = RCS_sep_cubed**(1/3)
         
@@ -5225,10 +5800,12 @@ def f_CS_ACAD(ΨPI, ΨRampUp, Ψplateau, ΨPF, a, b, c, R0, B_max_TF, B_max_CS, 
     RCS_sep = RCS_int
     d_SU = RCS_ext - RCS_sep
     
-    if d_SU <= Tol_CS or d_SU >= RCS_ext - Tol_CS:
+    # A winding thinner than Tol_CS is valid at low flux: the steel floor of
+    # step 2 keeps the total thickness above Tol_CS, as in f_CS_refined.
+    if d_SU <= 0.0 or d_SU >= RCS_ext - Tol_CS:
         if debug:
             print(f"[STEP 1] Invalid d_SU: {d_SU:.4f} m")
-        return np.nan, np.nan, np.nan, np.nan, np.nan, np.nan, np.nan
+        return _CS_NAN
     
     # Peak field from Ampere's law: B = μ₀ J_smear d  (exact for uniform-J_smear thick solenoid)
     B_CS = μ0 * J_max_CS * d_SU
@@ -5236,7 +5813,7 @@ def f_CS_ACAD(ΨPI, ΨRampUp, Ψplateau, ΨPF, a, b, c, R0, B_max_TF, B_max_CS, 
     if B_CS > B_max_CS:
         if debug:
             print(f"[STEP 1] B_CS = {B_CS:.2f} T exceeds limit {B_max_CS:.2f} T")
-        return np.nan, np.nan, np.nan, np.nan, np.nan, np.nan, np.nan
+        return _CS_NAN
     
     # ------------------------------------------------------------------
     # STEP 2: Find steel thickness d_SS using brentq
@@ -5245,10 +5822,12 @@ def f_CS_ACAD(ΨPI, ΨRampUp, Ψplateau, ΨPF, a, b, c, R0, B_max_TF, B_max_CS, 
     P_CS = B_CS**2 / (2.0 * μ0)
     P_TF = B_max_TF**2 / (2.0 * μ0)
     
-    # Special case: Plug with TF dominant
+    # Special case: Plug with TF dominant (thickness kept at or above Tol_CS,
+    # the thinnest admissible CS, as in f_CS_refined). No steel layer: all
+    # stresses, hoop cycle included, are zero.
     if Choice_Buck_Wedg == 'Plug' and abs(P_CS - P_TF) <= abs(P_TF):
-        d = d_SU
-        return d, 0, 0, 0, 0, B_CS, J_max_CS
+        d = max(d_SU, Tol_CS)
+        return d, 0, 0, 0, 0, B_CS, J_max_CS, 0.0, 0.0
     
     def stress_residual(d_SS):
         if d_SS <= Tol_CS:
@@ -5271,18 +5850,24 @@ def f_CS_ACAD(ΨPI, ΨRampUp, Ψplateau, ΨPF, a, b, c, R0, B_max_TF, B_max_CS, 
         
         if Sigma_CS < Tol_CS:
             return np.nan
-        # Net hoop stress at peak current (thin shell), TF back-pressure included
-        sigma_theta_peak = (P_CS - P_TF) * RCS_sep / d_SS
-        return Sigma_CS - _cs_allowable(σ_CS, fatigue_CS, Operation_mode,
-                                        Choice_Buck_Wedg, sigma_theta_peak)
+        # Peak hoop stress of the steel layer at I = ±I_max (thin shell), TF
+        # back-pressure included in bucking and plug. Capped by the fatigue
+        # allowable sigma_fat (inf: static sizing only).
+        sigma_theta_max = ((P_CS if Choice_Buck_Wedg == 'Wedging' else P_CS - P_TF)
+                           * RCS_sep / d_SS)
+        return max(Sigma_CS - σ_CS, sigma_theta_max - sigma_fat)
     
     # ------------------------------------------------------------------
     # STEP 2 — Direct two-point brentq (no linear scan required)
     # ------------------------------------------------------------------
     # For all three mechanical configurations (Wedging, Bucking, Plug),
     # stress_residual(d_SS) = K / d_SS - σ_CS, where K is a positive
-    # constant (K = P_CS * RCS_sep or similar). This function is strictly
-    # monotone decreasing on the valid domain (Tol_CS, d_SS_max), so:
+    # constant (K = P_CS * RCS_sep or similar). The fatigue term
+    # K' / d_SS - sigma_fat decreases too when K' = (P_CS - P_TF) RCS_sep > 0.
+    # With K' < 0 (strong bucking) it increases, but then the static root
+    # already fails fatigue and no thicker layer can pass it: NaN is correct.
+    # The residual is therefore strictly monotone decreasing on the valid
+    # domain (Tol_CS, d_SS_max) whenever a solution exists, so:
     #   • At most one root exists.
     #   • Evaluating at both endpoints is sufficient to determine whether
     #     a root is present; no scan is needed.
@@ -5300,7 +5885,7 @@ def f_CS_ACAD(ΨPI, ΨRampUp, Ψplateau, ΨPF, a, b, c, R0, B_max_TF, B_max_CS, 
     if d_SS_max <= d_SS_min:
         if debug:
             print("[STEP 2] No space left for steel: d_SS_max <= d_SS_min.")
-        return np.nan, np.nan, np.nan, np.nan, np.nan, np.nan, np.nan
+        return _CS_NAN
 
     # stress_residual returns nan when d_SS <= Tol_CS (guard) or when
     # d_SS + d_SU >= RCS_ext - Tol_CS (guard). Evaluating at the exact
@@ -5314,7 +5899,7 @@ def f_CS_ACAD(ΨPI, ΨRampUp, Ψplateau, ΨPF, a, b, c, R0, B_max_TF, B_max_CS, 
     if d_lo_ss >= d_hi_ss:
         if debug:
             print("[STEP 2] Effective bracket collapsed after eps offset.")
-        return np.nan, np.nan, np.nan, np.nan, np.nan, np.nan, np.nan
+        return _CS_NAN
 
     y_lo = stress_residual(d_lo_ss)
     y_hi = stress_residual(d_hi_ss)
@@ -5324,18 +5909,24 @@ def f_CS_ACAD(ΨPI, ΨRampUp, Ψplateau, ΨPF, a, b, c, R0, B_max_TF, B_max_CS, 
               f"f({d_lo_ss:.6f}) = {y_lo:.3e},  "
               f"f({d_hi_ss:.4f}) = {y_hi:.3e}")
 
-    if not (np.isfinite(y_lo) and np.isfinite(y_hi) and y_lo * y_hi < 0):
+    if np.isfinite(y_lo) and y_lo <= 0.0:
+        # The stress limit is already met with the thinnest steel layer: the
+        # CS is not stress-limited and keeps that layer. Without this check
+        # the residual has no sign change and a low-flux CS was reported
+        # infeasible (below about 25 Wb on the MADE case, wedging).
+        d_SS = d_lo_ss
+    elif not (np.isfinite(y_lo) and np.isfinite(y_hi) and y_lo * y_hi < 0):
         # No sign change: stress constraint cannot be met in available space.
         if debug:
             print("[STEP 2] No root in valid domain — design infeasible.")
-        return np.nan, np.nan, np.nan, np.nan, np.nan, np.nan, np.nan
-
-    try:
-        d_SS = brentq(stress_residual, d_lo_ss, d_hi_ss, xtol=1e-9)
-    except ValueError:
-        if debug:
-            print("[STEP 2] brentq failed on [d_lo_ss, d_hi_ss].")
-        return np.nan, np.nan, np.nan, np.nan, np.nan, np.nan, np.nan
+        return _CS_NAN
+    else:
+        try:
+            d_SS = brentq(stress_residual, d_lo_ss, d_hi_ss, xtol=1e-9)
+        except ValueError:
+            if debug:
+                print("[STEP 2] brentq failed on [d_lo_ss, d_hi_ss].")
+            return _CS_NAN
     
     # ------------------------------------------------------------------
     # STEP 3: Compute final outputs
@@ -5356,13 +5947,23 @@ def f_CS_ACAD(ΨPI, ΨRampUp, Ψplateau, ΨPF, a, b, c, R0, B_max_TF, B_max_CS, 
             σ_theta = 0
     
     if alpha < Tol_CS or alpha > 1.0 - Tol_CS:
-        return np.nan, np.nan, np.nan, np.nan, np.nan, np.nan, np.nan
+        return _CS_NAN
     
     d = d_total
     Steel_fraction = 1 - alpha
     σ_z = 0
+
+    # Signed hoop stress of the steel layer at I = 0 and at I = ±I_max (thin
+    # shell), inputs of the crack-growth check. The TF pressure acts at both
+    # instants in bucking and plug. A wedged CS rests at I = 0.
+    if Choice_Buck_Wedg == 'Wedging':
+        σ_theta_min = 0.0
+        σ_theta_max = P_CS * RCS_sep / d_SS
+    else:
+        σ_theta_min = -P_TF * RCS_sep / d_SS
+        σ_theta_max = (P_CS - P_TF) * RCS_sep / d_SS
     
-    return d, σ_z, σ_theta, σ_r, Steel_fraction, B_CS, J_max_CS
+    return d, σ_z, σ_theta, σ_r, Steel_fraction, B_CS, J_max_CS, σ_theta_min, σ_theta_max
 
 #%% ===========================================================================
 # CS REFINED MODEL
@@ -5427,9 +6028,47 @@ def f_sigma_z_CS_axial(J_smear, R_i, R_e, h):
     return float(sigma_z)
 
 
+def f_sigma_theta_CS_bore(J_smear, B_CS, R_i, R_e, nu):
+    """
+    Smeared hoop stress at the bore of a thick solenoid under its own
+    Lorentz body force J_smear x B(r).
+
+    Isotropic elastic winding, plane stress, free inner and outer surfaces,
+    field falling linearly from B_CS at R_i to 0 at R_e (long solenoid,
+    B_CS = mu0 J_smear (R_e - R_i), as in the CS flux model):
+    M. N. Wilson, Superconducting Magnets, Oxford University Press (1983),
+    Eq. 4.10 with B_outer = 0, at r = R_i (also used by PROCESS for its CS).
+    Equal to the single-layer CIRCE solution (F_CIRCE0D, body-force profile
+    0). The internal-pressure Lame model, P_CS (R_e^2 + R_i^2)/(R_e^2 - R_i^2)
+    with P_CS = B_CS^2/(2 mu0), gives 12 to 18 % less at the bore for
+    R_e/R_i = 1.3 to 1.6, because it puts the whole load at the bore.
+
+    Parameters
+    ----------
+    J_smear : float  Smeared current density J_wost * alpha [A/m^2].
+    B_CS    : float  Peak field at the bore [T].
+    R_i     : float  CS inner winding radius [m].
+    R_e     : float  CS outer winding radius [m].
+    nu      : float  Poisson's ratio of the winding [-].
+
+    Returns
+    -------
+    sigma_theta : float
+        Smeared hoop stress at R_i [Pa], tensile > 0. Divide by the steel
+        fraction (1 - alpha) for the steel stress.
+    """
+    rho = R_e / R_i
+    K = rho * B_CS * J_smear * R_i / (rho - 1.0)
+    M = B_CS * J_smear * R_i / (rho - 1.0)
+    return float(K * (2.0 + nu) / (3.0 * (rho + 1.0))
+                 * (2.0 * rho**2 + rho + 1.0 - (1.0 + 2.0 * nu) * (rho + 1.0) / (2.0 + nu))
+                 - M * (3.0 + nu) / 8.0
+                 * (2.0 * rho**2 + 1.0 - (1.0 + 3.0 * nu) / (3.0 + nu)))
+
+
 def f_CS_refined(ΨPI, ΨRampUp, Ψplateau, ΨPF, a, b, c, R0, B_max_TF, B_max_CS, σ_CS,
               Supra_choice_CS, Jc_manual, T_Helium, Choice_Buck_Wedg, κ, N_sub_CS, tau_h,
-              config: GlobalConfig):
+              config: GlobalConfig, *, sigma_fat=np.inf):
     """
     Parameters
     ----------
@@ -5465,13 +6104,21 @@ def f_CS_refined(ΨPI, ΨRampUp, Ψplateau, ΨPF, a, b, c, R0, B_max_TF, B_max_C
         Mechanical configuration: 'Bucking', 'Wedging', or 'Plug'
     κ : float
         Plasma elongation
+    sigma_fat : float, keyword-only
+        Fatigue allowable on the peak steel hoop stress at the bore,
+        σ_theta_max (Pa), from f_CS_fatigue_allowable. inf (default):
+        static sizing only.
         
     Returns
     -------
     tuple of float
-        (d, σ_z, σ_theta, σ_r, Steel_fraction, B_CS, J_max_CS)
+        (d, σ_z, σ_theta, σ_r, Steel_fraction, B_CS, J_max_CS,
+         σ_theta_min, σ_theta_max)
+        σ_theta_min and σ_theta_max are the signed steel hoop stresses at
+        the bore at I = 0 and at I = ±I_max, inputs of the crack-growth
+        check (f_CS_crack_life).
         
-        Returns (nan, nan, nan, nan, nan, nan, nan) if no solution exists.
+        Returns nine NaN (_CS_NAN) if no solution exists.
 
     References
     ----------
@@ -5481,11 +6128,15 @@ def f_CS_refined(ΨPI, ΨRampUp, Ψplateau, ΨPF, a, b, c, R0, B_max_TF, B_max_C
     plants", submitted to Nuclear Fusion, arXiv:2606.07201.
     https://arxiv.org/abs/2606.07201
         CS models: Section 3; Psi_CS determination: Appendix E.
+    Wilson M. N. (1983), Superconducting Magnets, Oxford University Press,
+        Eq. 4.10: hoop stress of the CS under its own body force
+        (f_sigma_theta_CS_bore).
 
     config : GlobalConfig
         Global design configuration. Used to access: Gap, I_cond, V_max,
         f_He_pipe, f_void, f_In_cable, T_hotspot, RRR, Marge_T_He, Marge_T_Nb3Sn,
-        Marge_T_NbTi, Marge_T_REBCO, Eps, Tet, n_shape_CS, fatigue_CS, SF_CS, f_swing_usable.
+        Marge_T_NbTi, Marge_T_REBCO, Eps, Tet, n_shape_CS, SF_CS, f_swing_usable,
+        nu_Steel.
     """
     
     # ------------------------------------------------------------------
@@ -5498,15 +6149,12 @@ def f_CS_refined(ΨPI, ΨRampUp, Ψplateau, ΨPF, a, b, c, R0, B_max_TF, B_max_C
     Marge_T_He, Marge_T_Nb3Sn = _c['Marge_T_He'], _c['Marge_T_Nb3Sn']
     Marge_T_NbTi, Marge_T_REBCO = _c['Marge_T_NbTi'], _c['Marge_T_REBCO']
     Eps, Tet, n_shape_CS       = _c['Eps'], _c['Tet'], _c['n_shape_CS']
-    fatigue_CS     = _c['fatigue_CS']
-    Operation_mode = _c['Operation_mode']
     SF_CS          = _c['SF_CS']
+    nu_Steel       = config.nu_Steel   # Poisson's ratio of the winding (bore stress)
     # Apply safety factor on the steel mechanical allowable. The downstream
     # stress residual compares the smeared Tresca equivalent against this
     # reduced allowable, so the solver sizes the CS jacket to saturate
-    # σ_CS / SF_CS. In pulsed wedging and light bucking the fatigue
-    # knockdown (fatigue_CS) is applied on top (see _cs_allowable), giving
-    # an effective allowable σ_CS / (SF_CS × fatigue_CS).
+    # σ_CS / SF_CS. Fatigue adds a cap sigma_fat on the peak hoop stress.
     σ_CS = σ_CS / SF_CS
     debug = False
     Tol_CS = 1e-3
@@ -5516,7 +6164,7 @@ def f_CS_refined(ΨPI, ΨRampUp, Ψplateau, ΨPF, a, b, c, R0, B_max_TF, B_max_C
         ΨPI, ΨRampUp, Ψplateau, ΨPF, a, b, c, R0, κ, Choice_Buck_Wedg, Gap,
         config=config)
     if RCS_ext is None:
-        return np.nan, np.nan, np.nan, np.nan, np.nan, np.nan, np.nan
+        return _CS_NAN
 
     # ------------------------------------------------------------------
     # Main solving function (uses CACHED cable current density)
@@ -5531,7 +6179,7 @@ def f_CS_refined(ΨPI, ΨRampUp, Ψplateau, ΨPF, a, b, c, R0, B_max_TF, B_max_C
 
     def d_to_solve(d):
         if d < Tol_CS or d > RCS_ext - Tol_CS:
-            return np.nan, np.nan, np.nan, np.nan, np.nan, np.nan, np.nan
+            return _CS_NAN
         
         RCS_int = RCS_ext - d
         # Peak field at the bore (full bipolar swing).
@@ -5548,14 +6196,14 @@ def f_CS_refined(ΨPI, ΨRampUp, Ψplateau, ΨPF, a, b, c, R0, B_max_TF, B_max_C
         J_max_CS = result_J['J_wost']
         
         if J_max_CS < Tol_CS:
-            return np.nan, np.nan, np.nan, np.nan, np.nan, np.nan, np.nan
+            return _CS_NAN
             
         alpha = B_CS / (μ0 * J_max_CS * d)
         
         if alpha < Tol_CS or alpha > 1.0 - Tol_CS:
-            return np.nan, np.nan, np.nan, np.nan, np.nan, np.nan, np.nan
+            return _CS_NAN
         if B_CS < Tol_CS or B_CS > B_max_CS:
-            return np.nan, np.nan, np.nan, np.nan, np.nan, np.nan, np.nan
+            return _CS_NAN
         
         # Compute principal stresses and apply 3D Tresca criterion.
         # Hoop and radial stresses in the structural steel are scaled by 1/(1-alpha).
@@ -5564,11 +6212,11 @@ def f_CS_refined(ΨPI, ΨRampUp, Ψplateau, ΨPF, a, b, c, R0, B_max_TF, B_max_C
         denom_stress = RCS_ext**2 - RCS_int**2
 
         if abs(denom_stress) < 1e-30:
-            return np.nan, np.nan, np.nan, np.nan, np.nan, np.nan, np.nan
+            return _CS_NAN
 
         gamma_val = gamma_func(alpha, n_shape_CS)
         if np.isnan(gamma_val):
-            return np.nan, np.nan, np.nan, np.nan, np.nan, np.nan, np.nan
+            return _CS_NAN
 
         # Axial smeared stress at the midplane (compressive, < 0).
         # Always enabled — fringe-field axial stress is part of the physical model.
@@ -5576,14 +6224,19 @@ def f_CS_refined(ΨPI, ΨRampUp, Ψplateau, ΨPF, a, b, c, R0, B_max_TF, B_max_C
         σ_z_smear = f_sigma_z_CS_axial(J_smear, RCS_int, RCS_ext, H_CS / 2.0)
         σ_z_steel = σ_z_smear / gamma_val                       # Peak steel axial stress [Pa]
 
+        # Smeared hoop stress at the bore under the CS own body force J x B,
+        # thick isotropic solenoid (Wilson 1983, Eq. 4.10). The TF
+        # back-pressure acts on the outer radius (Lame, below).
+        σ_theta_own = f_sigma_theta_CS_bore(J_smear, B_CS, RCS_int, RCS_ext, nu_Steel)
+
         def tresca(s_t, s_r, s_z):
             """Tresca equivalent stress: max principal stress difference [Pa]."""
             return max(abs(s_t - s_r), abs(s_r - s_z), abs(s_t - s_z))
 
         if Choice_Buck_Wedg == 'Bucking':
-            # Light case (CS energized): tensile hoop − TF back-pressure, non-zero σ_z.
+            # Light case (CS energized): own hoop stress − TF back-pressure, non-zero σ_z.
             # Strong case (J = 0, TF only): compressive hoop, σ_z = 0.
-            sigma_theta_light  = ((P_CS * (RCS_ext**2 + RCS_int**2) / denom_stress) -
+            sigma_theta_light  = (σ_theta_own -
                                   (2.0 * P_TF * RCS_ext**2 / denom_stress)) / (1.0 - alpha)
             sigma_theta_strong = -(2.0 * P_TF * RCS_ext**2 / denom_stress) / (1.0 - alpha)
 
@@ -5594,19 +6247,20 @@ def f_CS_refined(ΨPI, ΨRampUp, Ψplateau, ΨPF, a, b, c, R0, B_max_TF, B_max_C
             σ_theta  = sigma_theta_light
             σ_r      = 0.0
             σ_z      = σ_z_steel
+            σ_theta_min, σ_theta_max = sigma_theta_strong, sigma_theta_light
 
         elif Choice_Buck_Wedg == 'Wedging':
-            sigma_theta = ((P_CS * (RCS_ext**2 + RCS_int**2) / denom_stress)
-                           / (1.0 - alpha))
+            sigma_theta = σ_theta_own / (1.0 - alpha)
             Sigma_CS = tresca(sigma_theta, 0.0, σ_z_steel)
             σ_theta  = sigma_theta
             σ_r      = 0.0
             σ_z      = σ_z_steel
+            σ_theta_min, σ_theta_max = 0.0, sigma_theta   # CS at rest at I = 0
 
         elif Choice_Buck_Wedg == 'Plug':
             if abs(P_CS - P_TF) > abs(P_TF):
                 # Bucking-dominated: two-case Tresca as above.
-                sigma_theta_light  = ((P_CS * (RCS_ext**2 + RCS_int**2) / denom_stress) -
+                sigma_theta_light  = (σ_theta_own -
                                       (2.0 * P_TF * RCS_ext**2 / denom_stress)) / (1.0 - alpha)
                 sigma_theta_strong = -(2.0 * P_TF * RCS_ext**2 / denom_stress) / (1.0 - alpha)
                 tresca_light  = tresca(sigma_theta_light,  0.0, σ_z_steel)
@@ -5615,6 +6269,7 @@ def f_CS_refined(ΨPI, ΨRampUp, Ψplateau, ΨPF, a, b, c, R0, B_max_TF, B_max_C
                 σ_theta  = sigma_theta_light
                 σ_r      = 0.0
                 σ_z      = σ_z_steel
+                σ_theta_min, σ_theta_max = sigma_theta_strong, sigma_theta_light
             elif abs(P_CS - P_TF) <= abs(P_TF):
                 # Plug-dominated: J → 0, dominant stress is radial, σ_z = 0.
                 sigma_r_signed = -(abs(P_TF) / gamma_val)
@@ -5622,29 +6277,37 @@ def f_CS_refined(ΨPI, ΨRampUp, Ψplateau, ΨPF, a, b, c, R0, B_max_TF, B_max_C
                 σ_r      = sigma_r_signed
                 σ_theta  = 0.0
                 σ_z      = 0.0
+                # Hoop cycle of the bore for the crack-growth check only:
+                # free bore as in bucking, the plug carrying no hoop load
+                σ_theta_min = -(2.0 * P_TF * RCS_ext**2 / denom_stress) / (1.0 - alpha)
+                σ_theta_max = (σ_theta_own -
+                               (2.0 * P_TF * RCS_ext**2 / denom_stress)) / (1.0 - alpha)
             else:
-                return np.nan, np.nan, np.nan, np.nan, np.nan, np.nan, np.nan
+                return _CS_NAN
         else:
-            return np.nan, np.nan, np.nan, np.nan, np.nan, np.nan, np.nan
+            return _CS_NAN
 
         if Sigma_CS < Tol_CS:
-            return np.nan, np.nan, np.nan, np.nan, np.nan, np.nan, np.nan
+            return _CS_NAN
 
         Steel_fraction = 1 - alpha
 
         return (float(Sigma_CS), float(σ_z), float(σ_theta), float(σ_r),
-                float(Steel_fraction), float(B_CS), float(J_max_CS))
+                float(Steel_fraction), float(B_CS), float(J_max_CS),
+                float(σ_theta_min), float(σ_theta_max))
     
     # ------------------------------------------------------------------
     # Root function
     # ------------------------------------------------------------------
     
     def f_sigma_diff(d):
-        Sigma_CS, σ_z, σ_theta, σ_r, Steel_fraction, B_CS, J_max_CS = d_to_solve(d)
+        res = d_to_solve(d)
+        Sigma_CS, σ_theta_max = res[0], res[8]
         if not np.isfinite(Sigma_CS):
             return np.nan
-        return Sigma_CS - _cs_allowable(σ_CS, fatigue_CS, Operation_mode,
-                                        Choice_Buck_Wedg, σ_theta)
+        # Static Tresca limit, and the fatigue cap on the peak hoop stress
+        # (sigma_fat = inf: static sizing only)
+        return max(Sigma_CS - σ_CS, σ_theta_max - sigma_fat)
     
     # ------------------------------------------------------------------
     # Root-finding — adaptive multi-bracket solver
@@ -5659,25 +6322,34 @@ def f_CS_refined(ΨPI, ΨRampUp, Ψplateau, ΨPF, a, b, c, R0, B_max_TF, B_max_C
     d_hi = RCS_ext - Tol_CS
 
     if d_lo >= d_hi:
-        return np.nan, np.nan, np.nan, np.nan, np.nan, np.nan, np.nan
+        return _CS_NAN
 
-    d_sol = _adaptive_root_search(
-        f_sigma_diff, d_lo, d_hi,
-        n_probe_1=20, n_probe_2=25,
-        select='smallest')
+    # A CS that already meets the Tresca limit at the thinnest admissible
+    # winding is not stress-limited: that thickness is the smallest feasible
+    # one. Without this check the residual has no sign change, and the search
+    # returns the edge of the valid domain (spurious thick CS below ~4 Wb).
+    r_lo = f_sigma_diff(d_lo)
+    if np.isfinite(r_lo) and r_lo <= 0.0:
+        d_sol = d_lo
+    else:
+        d_sol = _adaptive_root_search(
+            f_sigma_diff, d_lo, d_hi,
+            n_probe_1=20, n_probe_2=25,
+            select='smallest')
 
     if np.isnan(d_sol):
-        return np.nan, np.nan, np.nan, np.nan, np.nan, np.nan, np.nan
+        return _CS_NAN
 
     # Recover full output at solution
-    Sigma_CS, σ_z, σ_theta, σ_r, Steel_fraction, B_CS, J_max_CS = d_to_solve(d_sol)
+    (Sigma_CS, σ_z, σ_theta, σ_r, Steel_fraction, B_CS, J_max_CS,
+     σ_theta_min, σ_theta_max) = d_to_solve(d_sol)
 
     if not np.isfinite(Sigma_CS):
-        return np.nan, np.nan, np.nan, np.nan, np.nan, np.nan, np.nan
+        return _CS_NAN
 
     d = d_sol
 
-    return d, σ_z, σ_theta, σ_r, Steel_fraction, B_CS, J_max_CS
+    return d, σ_z, σ_theta, σ_r, Steel_fraction, B_CS, J_max_CS, σ_theta_min, σ_theta_max
 
 #%% ===========================================================================
 # CS CIRCE MODEL
@@ -5685,7 +6357,7 @@ def f_CS_refined(ΨPI, ΨRampUp, Ψplateau, ΨPF, a, b, c, R0, B_max_TF, B_max_C
 
 def f_CS_CIRCE(ΨPI, ΨRampUp, Ψplateau, ΨPF, a, b, c, R0, B_max_TF, B_max_CS, σ_CS,
               Supra_choice_CS, Jc_manual, T_Helium, Choice_Buck_Wedg, κ, N_sub_CS, tau_h,
-              config: GlobalConfig):
+              config: GlobalConfig, *, sigma_fat=np.inf):
     """
     Calculate the Central Solenoid (CS) thickness using CIRCE.
     
@@ -5723,13 +6395,21 @@ def f_CS_CIRCE(ΨPI, ΨRampUp, Ψplateau, ΨPF, a, b, c, R0, B_max_TF, B_max_CS,
         Mechanical configuration: 'Bucking', 'Wedging', or 'Plug'
     κ : float
         Plasma elongation
+    sigma_fat : float, keyword-only
+        Fatigue allowable on the peak steel hoop stress at the bore,
+        σ_theta_max (Pa), from f_CS_fatigue_allowable. inf (default):
+        static sizing only.
         
     Returns
     -------
     tuple of float
-        (d, σ_z, σ_theta, σ_r, Steel_fraction, B_CS, J_max_CS)
+        (d, σ_z, σ_theta, σ_r, Steel_fraction, B_CS, J_max_CS,
+         σ_theta_min, σ_theta_max)
+        σ_theta_min and σ_theta_max are the signed steel hoop stresses at
+        the bore at I = 0 and at I = ±I_max, inputs of the crack-growth
+        check (f_CS_crack_life).
         
-        Returns (nan, nan, nan, nan, nan, nan, nan) if no solution exists.
+        Returns nine NaN (_CS_NAN) if no solution exists.
 
     References
     ----------
@@ -5743,7 +6423,7 @@ def f_CS_CIRCE(ΨPI, ΨRampUp, Ψplateau, ΨPF, a, b, c, R0, B_max_TF, B_max_CS,
     config : GlobalConfig
         Global design configuration. Used to access: Gap, I_cond, V_max,
         f_He_pipe, f_void, f_In_cable, T_hotspot, RRR, Marge_T_He, Marge_T_Nb3Sn,
-        Marge_T_NbTi, Marge_T_REBCO, Eps, Tet, n_shape_CS, fatigue_CS, SF_CS, f_swing_usable.
+        Marge_T_NbTi, Marge_T_REBCO, Eps, Tet, n_shape_CS, SF_CS, f_swing_usable.
     """
     
     # ------------------------------------------------------------------
@@ -5756,15 +6436,12 @@ def f_CS_CIRCE(ΨPI, ΨRampUp, Ψplateau, ΨPF, a, b, c, R0, B_max_TF, B_max_CS,
     Marge_T_He, Marge_T_Nb3Sn = _c['Marge_T_He'], _c['Marge_T_Nb3Sn']
     Marge_T_NbTi, Marge_T_REBCO = _c['Marge_T_NbTi'], _c['Marge_T_REBCO']
     Eps, Tet, n_shape_CS       = _c['Eps'], _c['Tet'], _c['n_shape_CS']
-    fatigue_CS     = _c['fatigue_CS']
-    Operation_mode = _c['Operation_mode']
     SF_CS          = _c['SF_CS']
     Young_modul_Steel = config.Young_modul_Steel
     nu_Steel          = config.nu_Steel
     # Apply safety factor on the steel mechanical allowable. The CIRCE radial
     # equilibrium uses σ_CS / SF_CS as the Tresca cap inside f_sigma_diff.
-    # In pulsed wedging and light bucking the fatigue knockdown (fatigue_CS)
-    # multiplies on top (see _cs_allowable), giving σ_CS / (SF_CS × fatigue_CS).
+    # Fatigue adds a cap sigma_fat on the peak hoop stress.
     σ_CS = σ_CS / SF_CS
     debug = False
     Tol_CS = 1e-3
@@ -5774,7 +6451,7 @@ def f_CS_CIRCE(ΨPI, ΨRampUp, Ψplateau, ΨPF, a, b, c, R0, B_max_TF, B_max_CS,
         ΨPI, ΨRampUp, Ψplateau, ΨPF, a, b, c, R0, κ, Choice_Buck_Wedg, Gap,
         config=config)
     if RCS_ext is None:
-        return np.nan, np.nan, np.nan, np.nan, np.nan, np.nan, np.nan
+        return _CS_NAN
     
     # ------------------------------------------------------------------
     # Main solving function (uses CACHED cable current density)
@@ -5788,10 +6465,10 @@ def f_CS_CIRCE(ΨPI, ΨRampUp, Ψplateau, ΨPF, a, b, c, R0, B_max_TF, B_max_CS,
     # (already includes the 1/f_swing_usable correction for the control reserve).
     # ------------------------------------------------------------------
 
-    def d_to_solve(d):
+    def d_to_solve(d, cycle=True):
         
         if d < Tol_CS or d > RCS_ext - Tol_CS:
-            return np.nan, np.nan, np.nan, np.nan, np.nan, np.nan, np.nan
+            return _CS_NAN
         
         RCS_int = RCS_ext - d
         # Peak field at the bore (full bipolar swing).
@@ -5808,14 +6485,14 @@ def f_CS_CIRCE(ΨPI, ΨRampUp, Ψplateau, ΨPF, a, b, c, R0, B_max_TF, B_max_CS,
         J_max_CS = result_J['J_wost']
         
         if J_max_CS < Tol_CS:
-            return np.nan, np.nan, np.nan, np.nan, np.nan, np.nan, np.nan
+            return _CS_NAN
             
         alpha = B_CS / (μ0 * J_max_CS * d)
         
         if alpha < Tol_CS or alpha > 1.0 - Tol_CS:
-            return np.nan, np.nan, np.nan, np.nan, np.nan, np.nan, np.nan
+            return _CS_NAN
         if B_CS < Tol_CS or B_CS > B_max_CS:
-            return np.nan, np.nan, np.nan, np.nan, np.nan, np.nan, np.nan
+            return _CS_NAN
         
         # Compute principal stresses with CIRCE and apply 3D Tresca criterion.
         # Hoop and radial smeared stresses are converted to steel via 1/(1-alpha).
@@ -5829,7 +6506,7 @@ def f_CS_CIRCE(ΨPI, ΨRampUp, Ψplateau, ΨPF, a, b, c, R0, B_max_TF, B_max_CS,
 
         gamma_val = gamma_func(alpha, n_shape_CS)
         if np.isnan(gamma_val):
-            return np.nan, np.nan, np.nan, np.nan, np.nan, np.nan, np.nan
+            return _CS_NAN
 
         # Axial smeared stress at the midplane (compressive, < 0).
         # Always enabled — fringe-field axial stress is part of the physical model.
@@ -5888,10 +6565,13 @@ def f_CS_CIRCE(ΨPI, ΨRampUp, Ψplateau, ΨPF, a, b, c, R0, B_max_TF, B_max_CS,
 
             Sigma_CS = max(tresca_light, tresca_strong)
             # Hoop stress at the inner radius at peak current, with its sign
-            # (σ_r = 0 there): it decides the fatigue knockdown (_cs_allowable)
+            # (σ_r = 0 there)
             σ_theta  = float(SigT_L[0]) * scale_tr
             σ_r      = float(np.max(np.abs(SigR_L))) * scale_tr
             σ_z      = σ_z_steel
+            # Hoop cycle at the bore, input of the crack-growth check
+            σ_theta_min = float(SigT_S[0]) * scale_tr
+            σ_theta_max = σ_theta
 
         elif Choice_Buck_Wedg == 'Wedging':
 
@@ -5904,6 +6584,7 @@ def f_CS_CIRCE(ΨPI, ΨRampUp, Ψplateau, ΨPF, a, b, c, R0, B_max_TF, B_max_CS,
             σ_theta  = float(SigT_W[0]) * scale_tr
             σ_r      = float(np.max(np.abs(SigR_W))) * scale_tr
             σ_z      = σ_z_steel
+            σ_theta_min, σ_theta_max = 0.0, σ_theta   # CS at rest at I = 0
 
         elif Choice_Buck_Wedg == 'Plug':
 
@@ -5926,6 +6607,8 @@ def f_CS_CIRCE(ΨPI, ΨRampUp, Ψplateau, ΨPF, a, b, c, R0, B_max_TF, B_max_CS,
                 σ_theta  = float(SigT_L[0]) * scale_tr
                 σ_r      = float(np.max(np.abs(SigR_L))) * scale_tr
                 σ_z      = σ_z_steel
+                σ_theta_min = float(SigT_S[0]) * scale_tr
+                σ_theta_max = σ_theta
 
             elif abs(P_CS - P_TF) <= abs(P_TF):
                 # Plug-dominated: J → 0, dominant stress is radial, σ_z = 0.
@@ -5940,29 +6623,47 @@ def f_CS_CIRCE(ΨPI, ΨRampUp, Ψplateau, ΨPF, a, b, c, R0, B_max_TF, B_max_CS,
                 σ_theta  = float(np.max(np.abs(SigT_P))) * scale_plug
                 σ_r      = float(np.max(np.abs(SigR_P))) * scale_plug
                 σ_z      = 0.0
+                # Hoop cycle of the bore for the crack-growth check only:
+                # free bore as in bucking, the plug carrying no hoop load.
+                # Two more CIRCE solves, skipped by the static root search.
+                if cycle:
+                    _, SigT_L, _, _, _ = F_CIRCE0D(
+                        disR, R_arr, np.array([J_max_CS * alpha]), np.array([B_CS]),
+                        0, P_TF, E_arr, nu_Steel, config_arr)
+                    _, SigT_S, _, _, _ = F_CIRCE0D(
+                        disR, R_arr, np.array([0.0]), np.array([0.0]),
+                        0, P_TF, E_arr, nu_Steel, config_arr)
+                    σ_theta_min = float(SigT_S[0]) * scale_tr
+                    σ_theta_max = float(SigT_L[0]) * scale_tr
+                else:
+                    σ_theta_min = σ_theta_max = np.nan
             else:
-                return np.nan, np.nan, np.nan, np.nan, np.nan, np.nan, np.nan
+                return _CS_NAN
         else:
-            return np.nan, np.nan, np.nan, np.nan, np.nan, np.nan, np.nan
+            return _CS_NAN
 
         if Sigma_CS < Tol_CS:
-            return np.nan, np.nan, np.nan, np.nan, np.nan, np.nan, np.nan
+            return _CS_NAN
 
         Steel_fraction = 1 - alpha
 
         return (float(Sigma_CS), float(σ_z), float(σ_theta), float(σ_r),
-                float(Steel_fraction), float(B_CS), float(J_max_CS))
+                float(Steel_fraction), float(B_CS), float(J_max_CS),
+                float(σ_theta_min), float(σ_theta_max))
     
     # ------------------------------------------------------------------
     # Root function
     # ------------------------------------------------------------------
     
     def f_sigma_diff(d):
-        Sigma_CS, σ_z, σ_theta, σ_r, Steel_fraction, B_CS, J_max_CS = d_to_solve(d)
+        res = d_to_solve(d, cycle=np.isfinite(sigma_fat))
+        Sigma_CS, σ_theta_max = res[0], res[8]
         if not np.isfinite(Sigma_CS):
             return np.nan
-        return Sigma_CS - _cs_allowable(σ_CS, fatigue_CS, Operation_mode,
-                                        Choice_Buck_Wedg, σ_theta)
+        if not np.isfinite(sigma_fat):
+            return Sigma_CS - σ_CS        # static sizing only
+        # Static Tresca limit, and the fatigue cap on the peak hoop stress
+        return max(Sigma_CS - σ_CS, σ_theta_max - sigma_fat)
     
     # ------------------------------------------------------------------
     # Root-finding — adaptive multi-bracket solver
@@ -5978,25 +6679,34 @@ def f_CS_CIRCE(ΨPI, ΨRampUp, Ψplateau, ΨPF, a, b, c, R0, B_max_TF, B_max_CS,
     d_hi = RCS_ext - Tol_CS
 
     if d_lo >= d_hi:
-        return np.nan, np.nan, np.nan, np.nan, np.nan, np.nan, np.nan
+        return _CS_NAN
 
-    d_sol = _adaptive_root_search(
-        f_sigma_diff, d_lo, d_hi,
-        n_probe_1=20, n_probe_2=25,
-        select='smallest')
+    # A CS that already meets the Tresca limit at the thinnest admissible
+    # winding is not stress-limited: that thickness is the smallest feasible
+    # one. Without this check the residual has no sign change, and the search
+    # returns the edge of the valid domain (spurious thick CS below ~4 Wb).
+    r_lo = f_sigma_diff(d_lo)
+    if np.isfinite(r_lo) and r_lo <= 0.0:
+        d_sol = d_lo
+    else:
+        d_sol = _adaptive_root_search(
+            f_sigma_diff, d_lo, d_hi,
+            n_probe_1=20, n_probe_2=25,
+            select='smallest')
 
     if np.isnan(d_sol):
-        return np.nan, np.nan, np.nan, np.nan, np.nan, np.nan, np.nan
+        return _CS_NAN
 
     # Recover full output at solution
-    Sigma_CS, σ_z, σ_theta, σ_r, Steel_fraction, B_CS, J_max_CS = d_to_solve(d_sol)
+    (Sigma_CS, σ_z, σ_theta, σ_r, Steel_fraction, B_CS, J_max_CS,
+     σ_theta_min, σ_theta_max) = d_to_solve(d_sol)
 
     if not np.isfinite(Sigma_CS):
-        return np.nan, np.nan, np.nan, np.nan, np.nan, np.nan, np.nan
+        return _CS_NAN
 
     d = d_sol
 
-    return d, σ_z, σ_theta, σ_r, Steel_fraction, B_CS, J_max_CS
+    return d, σ_z, σ_theta, σ_r, Steel_fraction, B_CS, J_max_CS, σ_theta_min, σ_theta_max
 
 
 #%% TF and CS Coil Geometry, Volumes, and Cable Inventory

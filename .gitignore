@@ -38,14 +38,8 @@ D0FUS_INPUTS/*.txt
 !D0FUS_INPUTS/5_popcon_ITER.txt
 desktop.ini
 
-# Local inputs (not tracked)
-D0FUS_INPUTS/EU DEMO/
-D0FUS_INPUTS/LUCIOLE/
-D0FUS_INPUTS/Manuscript/
-D0FUS_INPUTS/Papier meca/
-D0FUS_INPUTS/SF Plant/
-D0FUS_INPUTS/VNS/
-D0FUS_INPUTS/NT Roadmap/
+# Local inputs (not tracked): every subfolder of D0FUS_INPUTS
+D0FUS_INPUTS/*/
 
 # Personal notes
 GIT_cheat_sheet.txt
@@ -64,3 +58,7 @@ D0FUS_INPUTS/SPARC/
 # Documentation build products (regenerated at every build)
 docs/_build/
 docs/api/generated/
+
+# Local caches and working folders (not tracked)
+.pytest_cache/
+/* outputs/

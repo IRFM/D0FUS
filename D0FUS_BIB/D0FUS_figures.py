@@ -1704,6 +1704,7 @@ def plot_CS_thickness_vs_flux(
     B_TF: float = 13.0,
     B_max_CS: float = 50.0,
     sigma_CS: float = 600e6,
+    sigma_fatigue: float = 300e6,
     J_wost_CS: float = 85e6,
     T_He: float = 4.75,
     kappa_cs: float = 1.7,
@@ -1729,8 +1730,13 @@ def plot_CS_thickness_vs_flux(
       Geometry: a_cs=3 m, b_cs=1.2 m, c_cs=2 m, R0=9 m, Gap=0.1 m
         → R_CS_ext = 9 - 3 - 1.2 - 2 - 0.1 = 2.7 m
 
-      Stress:  σ_CS = 600 MPa.  The refined model applies fatigue_CS = 2 internally
-        → σ_eff = 300 MPa as the fig.2 source
+      Stress:  σ_CS = 600 MPa static allowable. In wedging, where the CS cycles
+        in tension, the fatigue-limited stress σ_h = 300 MPa of the source
+        (316LN, 40 000 cycles) replaces it on the Tresca stress, as the
+        knockdown of release 3.3.4 did. It is not passed as the hoop cap
+        sigma_fat of the crack-growth model: the D0FUS bore hoop stress lies
+        well below the MADE conduit hoop stress at the same geometry, and that
+        cap would give CS about half as thick as MADE.
 
       J_wost = 85 MA/m², derived from Sarasola 2020 Sec. II-B:
         j_Cu   = 120 A/mm² = 120 MA/m²
@@ -1747,7 +1753,9 @@ def plot_CS_thickness_vs_flux(
     a_cs, b_cs, c_cs : float  Plasma minor radius, inboard build, TF thickness [m].
     R0_cs            : float  Major radius [m].
     B_TF, B_max_CS   : float  TF peak field and CS maximum allowable field [T].
-    sigma_CS         : float  CS yield strength [Pa] (halved by fatigue_CS = 2).
+    sigma_CS         : float  CS static allowable [Pa].
+    sigma_fatigue    : float  Fatigue-limited stress of the source designs [Pa],
+                              applied to the Tresca stress in wedging.
     J_wost_CS        : float  CS cable-space current density [A/m²].
     T_He             : float  Helium operating temperature [K].
     kappa_cs         : float  Plasma elongation [-].
@@ -1796,10 +1804,13 @@ def plot_CS_thickness_vs_flux(
 
     for psi in psi_values:
         for conf in mech_confs:
+            # Bucking and plug keep the static allowable: their CS stays in
+            # hoop compression on this scan
+            sigma_conf = min(sigma_CS, sigma_fatigue) if conf == "Wedging" else sigma_CS
             for model, func in model_funcs.items():
                 res = func(0, 0, psi, 0,
                            a_cs, b_cs, c_cs, R0_cs,
-                           B_TF, B_max_CS, sigma_CS,
+                           B_TF, B_max_CS, sigma_conf,
                            "Manual", J_wost_CS, T_He,
                            conf, kappa_cs, N_sub, tau_h, cfg)
                 th = float(np.real(res[0])) if np.isfinite(np.real(res[0])) else np.nan
@@ -1834,7 +1845,7 @@ def plot_CS_thickness_vs_flux(
         plt.suptitle(
             f"CS coil sizing — {conf} configuration\n"
             f"(R₀ = {R0_cs} m, H = 17.92 m, "
-            f"σ_eff = {sigma_CS/2e6:.0f} MPa, "
+            f"σ_eff = {min(sigma_CS, sigma_fatigue)/1e6 if conf == 'Wedging' else sigma_CS/1e6:.0f} MPa, "
             f"J_wost = {J_wost_CS/1e6:.0f} MA/m²)",
             fontsize=12, fontweight="bold"
         )
@@ -5149,10 +5160,17 @@ def plot_CS_benchmark_table(cfg=None, save_dir=None) -> None:
     # stability, error-field correction and shape feedback) is not modified.
     #
     # ── Stress convention ──
-    # σ_CS = 2/3 × Sy (monotonic yield at 4K). D0FUS applies
-    # fatigue_CS = 2 internally, giving σ_eff = σ_CS / 2 ≈ fatigue
-    # allowable. Verified against Sarasola 2020 Fig. 3 for ITER
-    # (JK2LB, 60k cycles: σ_fatigue ≈ 330 ≈ 667/2).
+    # σ_CS = 2/3 × Sy (monotonic yield at 4K). The wedged machines cycle
+    # their CS in tension at each pulse: their Tresca allowable is halved,
+    # σ_eff = σ_CS / 2, close to their fatigue-limited stress (EU-DEMO:
+    # 300 MPa, Sarasola 2020; ITER, JK2LB, 2 x 30 000 cycles with the
+    # factor 2 on cycles: about 330 MPa read from Sarasola 2020 Fig. 3).
+    # Same allowable as the knockdown of release 3.3.4, so the table is
+    # unchanged. It is not passed as the hoop cap sigma_fat of the
+    # crack-growth model: the D0FUS bore hoop stress is not the hoop stress
+    # of these detailed designs, and that cap would give much thinner CS.
+    # SPARC (bucking) and ARC (plug) keep σ_CS: their CS stays in hoop
+    # compression.
     #
     # ── H_CS override ──
     # The formula H = 2(κa + b + 1) is inaccurate for machines
@@ -5385,7 +5403,8 @@ def plot_CS_benchmark_table(cfg=None, save_dir=None) -> None:
                                   H_CS=p.get("H_CS", None),
                                   n_shape_CS=p.get("n_shape_CS", 1.0))
 
-            res = model_func(0, 0, psi, 0, a, b, c, R0, B_TF, 25, sigma,
+            sigma_eff = sigma / 2 if conf == "Wedging" else sigma
+            res = model_func(0, 0, psi, 0, a, b, c, R0, B_TF, 25, sigma_eff,
                              Supra, J_cs, T_He, conf, kap, 6, 5, cfg_machine)
 
             rows.append({

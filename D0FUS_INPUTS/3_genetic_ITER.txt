@@ -131,11 +131,16 @@ eta_model = sauter
 # ── 6. Structural materials ─────────────────────────────────────────────────
 
 Chosen_Steel_TF      = 316L
-Chosen_Steel_CS      = 316L
+Chosen_Steel_CS      = Manual      # ITER CS conduit JK2LB (ITER DDD 11-3)
+σ_manual_CS          = 660         # static allowable as for 316L [MPa]
 Choice_Buck_Wedg     = Wedging
 Radial_build_model   = refined
 nu_Steel             = 0.29        # 316L Poisson's ratio
-fatigue_CS           = 2.0         # CS fatigue knockdown (Pulsed: wedging and light bucking)
+N_pulse_CS           = 30000       # CS design pulses, two stress cycles each (ITER DDD 11-3)
+C_Paris_manual_CS    = 1.75e-13    # JK2LB conduit crack growth [m/cycle] (DDD 11-3 Fig. 6-83)
+m_Paris_manual_CS    = 3.7
+K_IC_manual_CS       = 133         # [MPa m^0.5] (DDD 11-3 p. 6-89)
+sigma_res_CS         = 50          # thin conduit region [MPa] (DDD 11-3 p. 6-85)
 
 # ── 7. TF coil engineering ──────────────────────────────────────────────────
 

@@ -16,11 +16,11 @@ In a burning plasma, the alpha particles produced by fusion reactions thermalise
 The local particle balance, integrated over the plasma volume and combined with quasi-neutrality $n_\mathrm{fuel} = n_e\,(1 - 2 f_\alpha - f_\mathrm{imp})$, produces a quadratic equation for $f_\alpha$. Defining the dimensionless combination
 
 $$
-\mathcal{C} = \bar{n}_e\, \langle\sigma v\rangle_\mathrm{vol}\,
+\mathcal{C} = \bar{n}_e\, I_\mathrm{fus}\,
 	C_\alpha\, \tau_E
 $$ (eq:C_alpha_param)
 
-where $\langle\sigma v\rangle_\mathrm{vol}$ is the volume-averaged DT reactivity, the equilibrium ash fraction admits the closed form
+where $I_\mathrm{fus} = \int_0^1 \langle\sigma v\rangle\bigl(T(\rho)\bigr)\, \hat{n}^2(\rho)\, w(\rho)\, \mathrm{d}\rho$ is the density-weighted reactivity integral of Eq. {eq}`eq:nfuel_inversion`, so that the alpha source of the balance equals $P_\mathrm{fus}/(E_\alpha + E_n)$ (release 2.8, which replaced the plain volume average $\langle\sigma v\rangle_\mathrm{vol}$), the equilibrium ash fraction admits the closed form
 
 $$
 f_\alpha = (1 - f_\mathrm{imp})\,

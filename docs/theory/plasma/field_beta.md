@@ -17,7 +17,7 @@ $$
 B_0 = B_\mathrm{max}\left(1 - \frac{a + \Delta_B}{R_0}\right)
 $$ (eq:B0)
 
-where $\Delta_B$ is the total inboard radial distance between the plasma boundary and the TF coil inner face, i.e. the sum of the radial build contributions from the first wall, breeding blanket, neutron shield, vacuum vessel, and inter-component gaps, which are all defined on the radial build schematic of {numref}`Fig. %s <fig:radial_build_clean>`.
+where $\Delta_B$ is the total inboard radial distance between the plasma boundary and the TF coil inner face, i.e. the sum of the radial build contributions from the first wall, breeding blanket, neutron shield, vacuum vessel, and inter-component gaps, which are all defined on the radial build schematic of {numref}`Fig. %s <fig:radial_build_clean>`. In the Refined radial build, $B_\mathrm{max}$ sits on the winding pack behind a backplate cover of thickness $c_\mathrm{BP}$ ({ref}`Refined radial build model <app:refined_model>`), and $\Delta_B$ is replaced by $\Delta_B + c_\mathrm{BP}$ in Eq. {eq}`eq:B0`.
 
 ## Poloidal field
 
@@ -27,7 +27,7 @@ $$
 \langle B_\mathrm{pol} \rangle = \frac{\mu_0\, I_p}{L_\theta}
 $$ (eq:Bpol)
 
-with $L_\theta$ the LCFS poloidal perimeter (Eq. {eq}`eq:ramanujan_perimeter` in Academic mode, Eq. {eq}`eq:Lp_miller` in Refined mode).
+with $L_\theta$ the Ramanujan perimeter of the $(a, \kappa a)$ ellipse (Eq. {eq}`eq:ramanujan_perimeter` at $\rho = 1$), in both geometry modes, the convention of $\beta_P$ below.
 
 ## Plasma beta
 
@@ -57,7 +57,7 @@ $$
 \beta_N = \frac{\beta\,[\%]\, a\, B_0}{I_p} \quad [\%\,\mathrm{m\,T\,MA^{-1}}]
 $$ (eq:betaN)
 
-with $\beta$ in percent, $a$ in metres, $B_0$ in Tesla, and $I_p$ in MA. Following the original Troyon convention, retained by the experimental databases and by reactor design analyses {footcite:p}`troyon1984mhd,strait1994stability,freidberg2015designing`, the $\beta$ entering this definition is the toroidal beta of Eq. {eq}`eq:betaT`, built on the vacuum toroidal field. It is this $\beta_N$ that the Troyon check of Section {ref}`Stability limits <ssec:chap1_stability>` uses, thermal and fast-alpha contributions included. The poloidal beta and $\langle B_\mathrm{pol}\rangle$, although they do not enter $\beta_N$, are kept in the chain: they enter the vertical-field flux contribution of Section {ref}`Academic model <ssec:chap1_academic>` and the scrape-off-layer width scaling of Section {ref}`Heat exhaust: the third first-order limit <ssec:chap1_exhaust>`.
+with $\beta$ in percent, $a$ in metres, $B_0$ in Tesla, and $I_p$ in MA. Following the original Troyon convention, retained by the experimental databases and by reactor design analyses {footcite:p}`troyon1984mhd,strait1994stability,freidberg2015designing`, the $\beta$ entering this definition is the toroidal beta of Eq. {eq}`eq:betaT`, built on the vacuum toroidal field. It is this $\beta_N$ that the Troyon check of Section {ref}`Stability limits <ssec:chap1_stability>` uses, thermal and fast-alpha contributions included. The poloidal beta and $\langle B_\mathrm{pol}\rangle$, although they do not enter $\beta_N$, are kept in the chain: they enter the vertical-field flux contribution of Section {ref}`Academic model <ssec:chap1_academic>`. The scrape-off-layer width scaling of Section {ref}`Heat exhaust: the third first-order limit <ssec:chap1_exhaust>` uses instead the outer-midplane poloidal field, taken as $1.13\,\langle B_\mathrm{pol}\rangle$, the ratio of the ITER values of Eich et al. {footcite:p}`eich2013scaling`.
 
 ## Fast-alpha pressure contribution
 

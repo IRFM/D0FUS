@@ -76,13 +76,13 @@ $$
 F_z = \frac{\pi}{\mu_0 N_\mathrm{coil}}\, B_0^2\, R_0^2\, \ln\!\left(\frac{R_0 + a + \Delta_B + \Delta_\mathrm{ext}}{R_0 - a - \Delta_B}\right)
 $$ (eq:Fz)
 
-with $B_0$ the central magnetic field, $N_\mathrm{coil}$ the number of TF coils (the total vertical force being $N_\mathrm{coil} F_z$), and the outboard leg located at $R_0 + a + \Delta_B + \Delta_\mathrm{ext}$, $\Delta_\mathrm{ext}$ being the outboard radial standoff introduced in Section {ref}`TF coil number and toroidal field ripple <ssec:chap1_ripple>`. The tensile stress $\sigma_z$ is then obtained by distributing a fraction $f_{z,\mathrm{WP}}$ of the total tension $N_\mathrm{coil} F_z$ over the inboard leg cross-section, an assumption which is exact for a Princeton D-shaped coil (neglecting inter-coil structures). With the default $f_{z,\mathrm{WP}} = 1/2$ (equal sharing between inboard and outboard legs {footcite:p}`federici2026iter`) and no external clamping, that is no external pre-compression structure offloading part of the vertical tension ($F_\mathrm{clamp} = 0$),
+with $B_0$ the central magnetic field, $N_\mathrm{coil}$ the number of TF coils (the total vertical force being $N_\mathrm{coil} F_z$), and the outboard leg located at $R_0 + a + \Delta_B + \Delta_\mathrm{ext}$, $\Delta_\mathrm{ext}$ being the outboard radial standoff introduced in Section {ref}`TF coil number and toroidal field ripple <ssec:chap1_ripple>`. The tensile stress $\sigma_z$ is then obtained by distributing the inboard share of the total tension $N_\mathrm{coil} F_z$, net of any external clamping force $F_\mathrm{clamp}$, over the inboard leg cross-section. The default share is one half (equal sharing between inboard and outboard legs {footcite:p}`federici2026iter`), exact for a Princeton D-shaped coil (neglecting inter-coil structures). With this share and no external clamping, that is no external pre-compression structure offloading part of the vertical tension ($F_\mathrm{clamp} = 0$),
 
 $$
 \sigma_z = \frac{N_\mathrm{coil} F_z}{2\pi\left[(R_\mathrm{TF}^\mathrm{sep})^2 - (R_\mathrm{TF}^\mathrm{int})^2\right]}
 $$ (eq:sigma_z_TF_acad)
 
-In D0FUS, both $f_{z,\mathrm{WP}}$ and $F_\mathrm{clamp}$ (subtracted from $F_z$) are configurable parameters.
+Both settings can be changed in the deck, the inboard share as `coef_inboard_tension` and the clamping force as `F_CClamp`, and they enter the sizing of the Academic and Refined models alike ({ref}`Refined radial build model <app:refined_model>`).
 
 **Wedging.** For the wedging case, $\sigma_z$ is still given by Eq. {eq}`eq:sigma_z_TF_acad`. The centering force is now transmitted to the steel noses located at the inner radius of each TF coil. In contact with each other, they form a vault that transforms the radial stress into an azimuthal one $\sigma_\theta$. In the limit of a thin cylindrical shell subject to a sole external pressure, the Lamé-Clapeyron theory {footcite:p}`LameClapeyron1833` provides the simple expression detailed in {ref}`Determination of σ_(θ) in the TF coil <app:thin_wall_stress>`,
 
@@ -150,7 +150,7 @@ $$
 a_\varepsilon = (1 + 1.81\sqrt{\varepsilon} + 2.05\,\varepsilon)\ln\frac{8}{\varepsilon} - (2 + 9.25\sqrt{\varepsilon} - 1.21\,\varepsilon), \qquad b_\varepsilon = 0.73\sqrt{\varepsilon}\,(1 + 2\varepsilon^4 - 6\varepsilon^5 + 3.7\varepsilon^6)
 $$
 
-The resistive term follows the Ejima scaling {footcite:p}`ejima1982volt` with the default value $C_\mathrm{Ejima} = 0.45$, the practical estimate of the minimum resistive flux consumption recommended by the ITER Physics Basis {footcite:p}`iterphysicsbasis1999ch8`.
+The resistive term follows the Ejima scaling {footcite:p}`ejima1982volt`, with the default value $C_\mathrm{Ejima} = 0.30$. The ITER decks use $C_\mathrm{Ejima} = 0.45$, the practical estimate of the minimum resistive flux consumption recommended by the ITER Physics Basis {footcite:p}`iterphysicsbasis1999ch8`.
 
 The plateau magnetic flux $\Psi_\mathrm{plateau}$ is estimated from the loop voltage $V_\mathrm{loop}$ and the plateau duration $t_\mathrm{plateau}$,
 
@@ -218,7 +218,7 @@ $$
 R_\mathrm{CS}^\mathrm{int} = R_\mathrm{CS}^\mathrm{sep}\left(1 - \frac{P_\mathrm{CS}}{\sigma_\mathrm{lim}}\right)
 $$ (eq:Rint_CS_wedg_acad)
 
-In the configurations where the CS stress cycles at every pulse (wedging and light bucking), a fatigue knockdown factor further divides the steel allowable, in the Academic model as well as in the Refined one (Section {ref}`Refined model <ssec:chap1_refined>`).
+In pulsed operation this stress cycles at every pulse, between zero and the value of Eq. {eq}`eq:PCS`. The CS is then also checked against fatigue crack growth in the steel jacket of its conductor, and thickened when its life falls short, in the Academic model as well as in the Refined one (Section {ref}`CS fatigue <sec:CS_fatigue>`).
 
 **Bucking.** In this configuration the TF coils transfer their centering force to the CS, resulting in its compression. Two limiting instants could a priori dimension the CS. At $t_0$, the CS carries its maximum current: its own hoop stress $|\sigma_{\theta,\mathrm{CS}}|$ (driven by $P_\mathrm{CS}$) is partially relieved by the TF compression $|\sigma_{\theta,\mathrm{TF}}|$ (driven by $P_\mathrm{TF}$), giving a net stress $|\sigma_{\theta,\mathrm{CS}}| - |\sigma_{\theta,\mathrm{TF}}|$ ({numref}`Fig. %s(c) <fig:CS_temporal_stress>`). At $t_1$, the CS current vanishes and only the TF pre-compression remains, with a stress $|\sigma_{\theta,\mathrm{TF}}|$ ({numref}`Fig. %s(d) <fig:CS_temporal_stress>`). The dimensioning case is the larger of the two: the net stress scales as $P_\mathrm{CS} - P_\mathrm{TF}$ at $t_0$ and as $P_\mathrm{TF}$ at $t_1$, so the former dominates only when $P_\mathrm{CS} > 2 P_\mathrm{TF}$ (Eqs. {eq}`eq:PCS` and {eq}`eq:P_TF`). The CS own pressure thus dominates (“light” bucking) only when $B_\mathrm{CS} > \sqrt{2}\, B_\mathrm{max}$, a condition unlikely to be met in tokamaks since $B_\mathrm{CS}$ and $B_\mathrm{max}$ are expected to be of comparable magnitude. The TF pressure therefore dominates in essentially all relevant designs, a regime referred to as “strong” bucking. Both branches are retained in D0FUS through a $\max(\cdot)$ comparison, but only the strong bucking case is detailed here. The CS hoop stress then reads
 

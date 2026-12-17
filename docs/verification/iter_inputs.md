@@ -56,12 +56,15 @@ Adapted from T. Auclair, PhD thesis, Aix-Marseille Université (2026), Appendix 
 | *CICC helium fractions*                              |                                      |                                   |          |
 | Cooling channel fraction                             | $f_\mathrm{CC}$                      | 0.10                              | —        |
 | Void fraction                                        | $f_\mathrm{void}$                    | 0.30                              | —        |
-| Insulation fraction                                  | $f_\mathrm{In}$                      | 0.10                              | —        |
+| Turn insulation fraction                             | $f_\mathrm{In,c}$                    | 0.10                              | —        |
+| WP insulation and clearance fraction                 | $f_\mathrm{In,WP}$                   | 0.15                              | —        |
 | *Mechanical configuration*                           |                                      |                                   |          |
 | Radial build model                                   | —                                    | Refined                           | —        |
 | Type of architecture                                 | —                                    | Wedging                           | —        |
-| Steel grade (TF / CS)                                | —                                    | 316L / 316L                       | —        |
-| CS fatigue knockdown                                 | —                                    | 2.0                               | —        |
+| Steel grade (TF / CS)                                | —                                    | 316L / JK2LB (316L allowable)     | —        |
+| CS fatigue check                                     | —                                    | Crack growth, JK2LB conduit data  | —        |
+| CS conduit residual stress                           | $\sigma_\mathrm{res}$                | 50                                | MPa      |
+| CS design pulses                                     | $N_\mathrm{pulse}$                   | 30 000                            | —        |
 | *Operation and current drive*                        |                                      |                                   |          |
 | Operation mode                                       | —                                    | Pulsed                            | —        |
 | Plateau duration                                     | $t_\mathrm{plateau}$                 | 400                               | s        |

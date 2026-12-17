@@ -199,7 +199,7 @@ dc_replace = replace
 VALID_FITNESS_OBJECTIVES = ('COE', 'volume', 'C_invest', 'P_elec', 'R0', 'custom')
 
 # =============================================================================
-# run() return-tuple index map (indices 0-148 of the 165 outputs)
+# run() return-tuple index map (indices 0-148 of the 186 outputs)
 #
 # This dictionary maps symbolic names to positional indices in the tuple
 # returned by run(). debug_single_run() and the final report of
@@ -670,7 +670,8 @@ def _feasibility_violation(ratios, weights=None):
     Total relative violation of the RUN feasibility ratios.
 
     Each ratio of evaluate_feasibility must stay <= 1 (density, beta, q
-    written q_limit / q_kink, and Ip when Ip_limit is set). A ratio r
+    written q_limit / q_kink, Ip when Ip_limit is set, and CS_fatigue in
+    pulsed operation, which run() keeps <= 1 by resizing the CS). A ratio r
     contributes w * max(0, r - 1). The sum is exactly 0 for a design that
     RUN reports FEASIBLE (radial build apart) and grows with the violation.
 

@@ -33,7 +33,7 @@ The plasma current must not be too high relative to the toroidal field, or it tr
 
 The two expressions given below share the same structure, discussed along the same lines in Ref. {footcite:p}`sarazin2020scaling`. The safety factor counts the toroidal turns a field line makes per poloidal turn, so it is the ratio of the toroidal to the poloidal field, weighted by the geometry of the surface on which the line winds. In the straight-cylinder limit the boundary poloidal field follows from Ampère’s law as $\mu_0 I_p / (2\pi a)$, while the toroidal field is $B_0$: the ratio, folded with the aspect ratio, produces the prefactor $a^2 B_0/(R_0 I_p)$ common to Eqs. {eq}`eq:q95_sauter` and {eq}`eq:q95_iter89`. The remaining factors correct this cylindrical estimate for the shape of the surface {footcite:p}`sarazin2020scaling`.
 
-The default expression follows Ref. {footcite:p}`sauter2016q95`, which presents a fit of the safety factor at $\hat{\psi}=0.95$ on a database of CHEASE equilibria covering negative triangularity ($-0.6 < \delta < 0.8$) using the LCFS shaping parameters as the reference variables,
+The first expression follows Ref. {footcite:p}`sauter2016q95`, which presents a fit of the safety factor at $\hat{\psi}=0.95$ on a database of CHEASE equilibria covering negative triangularity ($-0.6 < \delta < 0.8$) using the LCFS shaping parameters as the reference variables,
 
 $$
 q_{95}^\mathrm{Sauter} = \frac{4.1\, a^2\, B_0}{R_0\, I_p}\, f_\kappa(\kappa)\, f_\delta(\delta, \varepsilon)
@@ -41,13 +41,13 @@ $$ (eq:q95_sauter)
 
 with $f_\kappa = 1 + 1.2(\kappa - 1) + 0.56(\kappa - 1)^2$, $f_\delta = (1 + 0.09\delta + 0.16\delta^2)(1 + 0.45\delta\varepsilon)/(1 - 0.74\varepsilon)$, $\varepsilon = a/R_0$, and $\kappa$, $\delta$ taken at the LCFS (how these shaping parameters are prescribed or computed is explained in Section {ref}`Flux-surface geometry <ssec:chap1_geometry>`). The squareness factor of the original paper is set to unity in D0FUS, since the 0D context does not resolve squareness independently.
 
-The alternative expression follows the original ITER Physics Design Guidelines {footcite:p}`uckan1990iter,johner2011helios`,
+The second expression, the default, follows the original ITER Physics Design Guidelines {footcite:p}`uckan1990iter,johner2011helios`,
 
 $$
 q_{95}^\mathrm{ITER89} = \frac{5\, a^2\, B_0}{R_0\, I_p}\, F_\mathrm{shape}(\kappa_{95}, \delta_{95})\, F_\varepsilon(\varepsilon)
 $$ (eq:q95_iter89)
 
-with $F_\mathrm{shape} = [1 + \kappa_{95}^2(1 + 2\delta_{95}^2 - 1.2\delta_{95}^3)]/2$ and $F_\varepsilon = (1.17 - 0.65\varepsilon)/(1 - \varepsilon^2)^2$, evaluated using the shaping parameters at the 95 % flux surface.
+with $F_\mathrm{shape} = [1 + \kappa_{95}^2(1 + 2\delta_{95}^2 - 1.2\delta_{95}^3)]/2$ and $F_\varepsilon = (1.17 - 0.65\varepsilon)/(1 - \varepsilon^2)^2$, evaluated using the shaping parameters at the 95 % flux surface. It is the default because it reproduces the published equilibrium values of ITER and SPARC within $7\,\%$, where the Sauter fit overshoots them by $15$ to $20\,\%$ ({ref}`Plasma module <ssec:chap2_plasma_valid>`).
 
 The cylindrical $q^*$ follows from the closed-form expression of Freidberg et al. {footcite:p}`freidberg2015designing`,
 

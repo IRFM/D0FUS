@@ -21,7 +21,7 @@ The Refined model parameter $f_{z,\mathrm{WP}} \in [0,1]$ defined in Section {re
 Sensitivity of the inboard leg thicknesses to $f_{z,\mathrm{WP}}$ on an ITER-like wedging/316L case.
 :::
 
-Two conclusions follow. First, the weak sensitivity of $c_\mathrm{total}$ on $f_{z,\mathrm{WP}}$ justifies treating it as a fixed input rather than introducing a dedicated convergence loop on the steel area distribution. Second, the default $f_{z,\mathrm{WP}} = 1/2$ is consistent with the ITER TF design ({numref}`Fig. %s <fig:ITER>`, Ref. {footcite:p}`federici2026iter,sborchia2008design`), which shows comparable amounts of structural steel in the WP and the nose.
+Two conclusions follow. First, the weak sensitivity of $c_\mathrm{total}$ on $f_{z,\mathrm{WP}}$ justifies treating it as a fixed input rather than introducing a dedicated convergence loop on the steel area distribution. Second, the value $f_{z,\mathrm{WP}} = 1/2$ that the code sets in wedging is consistent with the ITER TF design ({numref}`Fig. %s <fig:ITER>`, Ref. {footcite:p}`federici2026iter,sborchia2008design`), which shows comparable amounts of structural steel in the WP and the nose.
 
 ```{rubric} References
 ```

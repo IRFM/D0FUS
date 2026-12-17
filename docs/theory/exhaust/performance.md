@@ -27,7 +27,7 @@ $$
 P_\mathrm{WP} = \frac{P_\mathrm{aux}}{\eta_\mathrm{WP}}
 $$ (eq:Pwallplug)
 
-where $P_\mathrm{aux}$ is the total plasma-absorbed power across all heating and current-drive sources. The wall-plug efficiency $\eta_\mathrm{WP}$ varies considerably by source: lower hybrid klystrons reach $50$ to $60\,\%$, electron-cyclotron gyrotrons $40$ to $55\,\%$, neutral beam injectors $25$ to $40\,\%$ and ICRH amplifiers $70$ to $85\,\%$ {footcite:p}`gormezano2007icrh`. In Academic mode, D0FUS uses a single effective $\eta_\mathrm{WP,acad}$. In Multi-source mode, each source has its own efficiency and the wall-plug power is summed source by source. The net electrical output is the gross output of the thermal cycle minus the recirculated power,
+where $P_\mathrm{aux}$ is the total plasma-absorbed power across all heating and current-drive sources. The wall-plug efficiency $\eta_\mathrm{WP}$ varies considerably by source: lower hybrid klystrons reach $50$ to $60\,\%$, electron-cyclotron gyrotrons $40$ to $55\,\%$, neutral beam injectors $25$ to $40\,\%$ and ICRH amplifiers $70$ to $85\,\%$ {footcite:p}`gormezano2007icrh`. In Academic mode, D0FUS uses a single effective $\eta_\mathrm{WP,acad}$. In Multi-source mode, a single effective $\eta_\mathrm{RF}$ applies to the summed source powers. The net electrical output is the gross output of the thermal cycle minus the recirculated power,
 
 $$
 P_\mathrm{elec} = D\, P_\mathrm{net}^\mathrm{burn} + (1 - D)\, P_\mathrm{net}^\mathrm{dwell}, \qquad
